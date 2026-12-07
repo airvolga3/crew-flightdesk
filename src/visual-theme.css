@@ -352,3 +352,45 @@ dialog::backdrop { background: #081810bb; }
 .role-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .role-links .action { background: var(--paper); }
 .role-links small { display: block; color: var(--amber); }
+
+.duty-preview, .duty-totals {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+.duty-preview {
+  grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--input);
+  font-size: 14px;
+}
+.duty-totals { grid-template-columns: repeat(auto-fit, minmax(min(155px,100%),1fr)); }
+.duty-totals > div {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--input);
+}
+.duty-totals dd { font-size: 21px; font-weight: 720; font-variant-numeric: tabular-nums; }
+.duty-totals span { color: var(--muted); font-size: 13px; }
+.duty-note { margin-bottom: 16px; }
+.duty-group { margin-block: 16px; }
+.duty-group h3 { margin-bottom: 6px; }
+.duty-timeline { margin: 0; padding: 0; list-style: none; }
+.duty-timeline li {
+  display: grid;
+  grid-template-columns: minmax(46px, max-content) minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: start;
+  border-top: 1px solid var(--line);
+  padding-block: 8px;
+}
+.duty-time { color: var(--teal); font-weight: 720; }
+.duty-timeline p { margin: 2px 0 0; }
+.duty-actual { display: block; margin-top: 3px; color: var(--teal); }
+@media (max-width: 470px) {
+  .duty-timeline li { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
+}

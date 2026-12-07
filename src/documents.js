@@ -131,7 +131,16 @@ function documentBody(doc, pack, legIndex) {
   const fuel = fuelPlan(pack.type, legIndex);
   const pendingCargo = textBlock('Данные ожидают выпуска после смены борта.');
   switch (doc.id) {
-    case 'dispatch': return fields([['Рейс', flightLabel(flight.id)], ['Задача', flight.mission], ['Учебная отработка', flight.exercise],['Данное плечо',endpoints],['Время сбора экипажа UTC', legIndex ? '12:50 на техпосадке' : '07:25 у стойки ЦУП'],['Наземная задача',leg.purpose],['Ответственный за публикацию','Дежурный ЦУП · DEMO OCC'],['Адресаты',members(pack.type).length + ' назначенных получателей']]);
+    case 'dispatch': {
+      const duty = dutySchedule(pack.type);
+      return fields([['Рейс', flightLabel(flight.id)], ['Задача', flight.mission], ['Учебная отработка', flight.exercise],
+        ['Данное плечо', endpoints], ['Явка и окончание работы UTC', dutyWindow(duty.report, duty.finish) + ' · ' + dutyDuration(duty.duration)],
+        ['Начало брифинга плеча UTC', legIndex ? duty.turnaroundBriefing + ' · на борту' : duty.briefingStart + ' · в комнате брифинга ЦУП'],
+        ...(legIndex ? [] : [['Начало медосмотра UTC', duty.medicalStart + ' · медпункт экипажей'],
+          ['Выезд к ВС UTC', duty.transferStart + ' · ' + duty.vehicle]]),
+        ['Наземная задача', leg.purpose], ['Ответственный за публикацию', 'Дежурный ЦУП · DEMO OCC'],
+        ['Адресаты', members(pack.type).length + ' назначенных получателей']]);
+    }
     case 'ofp': return ofpContents(pack, legIndex);
     case 'fpl': return fields([['7 · идентификатор', flightForType(pack.type).id],['8 · условия','IFR / учебный чартер'],['9 · тип ВС',spec.type],['13 · вылет',leg.origin + ' / ' + leg.depart + ' UTC'],['15 · маршрут',codes],['16 · пункт назначения',leg.destination + ' / запасной ' + alt.name],['19 · дополнительные сведения','Состав на борту — по демонстрационному назначению экипажа.'],['Статус передачи','Учебная раскладка полей. План в систему ОВД не подан.']]);
     case 'route': return textBlock('Карта использует эти же точки и запасной аэродром. Координаты условных точек заданы для демонстрации интерфейса.') +

@@ -2,10 +2,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = ['flight-data.js', 'documents.js', 'model.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
+const source = ['flight-data.js', 'documents.js', 'model.js', 'duty-schedule.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
 const sandbox = vm.createContext({ structuredClone });
-vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName };', sandbox);
-const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName } = sandbox.model;
+vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes };', sandbox);
+const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes } = sandbox.model;
 const context = (leg = 0, role = 'captain') => ({ leg, role });
 const s = createState();
 assert.equal(current(s, 0).number, 1);
@@ -59,6 +59,24 @@ for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737:
   const typed = createState(type);
   const assignment = flightForType(type);
   assert.equal(assignment.type, type);
+  const schedule = dutySchedule(type);
+  const events = schedule.groups.flatMap(group => group.rows);
+  const movement = events.filter(event => event.record);
+  const byId = id => events.find(event => event.id === id);
+  assert.equal(schedule.duration, dutyMinutes(schedule.finish) - dutyMinutes(schedule.report));
+  assert.equal(schedule.block, 370);
+  assert.equal(schedule.airborne, 354);
+  assert.ok(byId('arrival').from < schedule.report && schedule.report < schedule.medicalStart);
+  assert.ok(byId('medical').to < schedule.briefingStart && byId('briefing').to < schedule.transferStart);
+  assert.ok(byId('transfer-to-aircraft').to < movement[0].from);
+  assert.equal(movement.length, 8);
+  assert.equal(movement[2].from, navLog(type, 0).at(-1).eta);
+  assert.equal(movement[6].from, navLog(type, 1).at(-1).eta);
+  assert.ok(byId('transfer-from-aircraft').detail.includes('DEMO EAST'));
+  for (let index = 1; index < events.length; index += 1) {
+    const prior = events[index - 1];
+    assert.ok((prior.to ?? prior.from) <= events[index].from, type + ' schedule order: ' + events[index].id);
+  }
   assert.ok(!usedBoards.has(assignment.original));
   usedBoards.add(assignment.original);
   assert.ok(!usedBoards.has(assignment.spare));
@@ -87,6 +105,9 @@ for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737:
     assert.equal(fuel.block, fuel.taxi + fuel.trip + fuel.contingency + fuel.alternate + fuel.reserve);
     assert.equal(cargoRows(pack.load).reduce((sum, item) => sum + item[2], 0), pack.cargoMass);
     for (const document of pack.docs) assert.ok(documentBody(document, pack, leg).length > 100, type + ' ' + document.id);
+    const dispatchOrder = documentBody(pack.docs.find(document => document.id === 'dispatch'), pack, leg);
+    assert.ok(dispatchOrder.includes(leg ? schedule.turnaroundBriefing : schedule.briefingStart));
+    assert.ok(dispatchOrder.includes(schedule.finish));
     assert.match(documentBody(pack.docs.find(document => document.id === 'fpl'), pack, leg), new RegExp(assignment.id));
     const crewDocument = documentBody(pack.docs.find(document => document.id === 'crew'), pack, leg);
     const flightPlan = documentBody(pack.docs.find(document => document.id === 'ofp'), pack, leg);
@@ -98,6 +119,10 @@ for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737:
   assert.equal(current(typed, 1).type, type);
   assert.equal(cached(typed, context()).aircraft, assignment.original);
 }
+assert.deepEqual(
+  [dutySchedule('il76').report, dutySchedule('il76').finish, dutySchedule('il76').duration],
+  ['07:05', '17:00', 595],
+);
 const oldAn = createState('an124');
 const oldPacket = current(oldAn, 0);
 oldPacket.aircraft = 'ДЕМО-02';
@@ -113,4 +138,4 @@ assert.equal(oldJourney[0].basis.aircraft, 'ДЕМО-11');
 assert.equal(oldPlanner[0].source.aircraft, 'ДЕМО-12');
 migrateAircraftDesignation('an124', oldAn, oldJourney, oldPlanner);
 assert.equal(oldPacket.aircraft, 'ДЕМО-12');
-console.log('PASS: 4 types, both legs, named crew assignments and recipient isolation, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');
+console.log('PASS: 4 types, both legs, named crew assignments, duty schedule, recipient isolation, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');

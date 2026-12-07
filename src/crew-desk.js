@@ -1,5 +1,5 @@
 const phases = {
-  briefing: 'Брифинг', preparation: 'Задание и топливо',
+  schedule: 'График экипажа', briefing: 'Брифинг', preparation: 'Задание и топливо',
   airborne: 'Бортжурнал', archive: 'Архив', review: 'Итоги',
 };
 const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -152,16 +152,18 @@ function reviewPane(model,index) {
       submit('Сохранить комментарий') + formMessage + '</form>' : (trip.debrief ? textBlock(escapeText(trip.debrief)) : '')) + '</section>';
 }
 
-const panes = { preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
+const panes = { schedule: dutyPane, preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
 
 function renderJourney(model) {
   const { trip, pack, basis } = journeyContext(model);
   const changed = trip.basis && (basis.version !== pack.number || basis.aircraft !== pack.aircraft);
   const comparisonNotice = changed ? notice('Факт связан с исходным пакетом',
     'Версия v' + basis.version + ' · ' + basis.aircraft + '. На устройстве пакет v' + pack.number + ' · ' + pack.aircraft + '.','info') : '';
-  byId('content').innerHTML = '<div class="content-heading"><div><h2>' + phases[view.phase] + '</h2><p class="hint">Плечо ' +
-    (view.leg + 1) + ' · ' + legs[view.leg].origin + ' → ' + legs[view.leg].destination + '</p></div></div>' +
-    packageNotice(model) + comparisonNotice + panes[view.phase](model,view.leg);
+  const context = view.phase === 'schedule' ? flightLabel(view.flightId) + ' · оба плеча' :
+    'Плечо ' + (view.leg + 1) + ' · ' + legs[view.leg].origin + ' → ' + legs[view.leg].destination;
+  byId('content').innerHTML = '<div class="content-heading"><div><h2>' + phases[view.phase] + '</h2><p class="hint">' +
+    context + '</p></div></div>' +
+    packageNotice(model) + (view.phase === 'schedule' ? '' : comparisonNotice) + panes[view.phase](model,view.leg);
 }
 
 function journeySidebar(model) {
@@ -306,7 +308,7 @@ function reportHtml(model) {
     'caption{text-align:left;font-weight:bold}th{background:#e3f0e9}section{margin:26px 0}.hint{color:#4c6270}.timeline li{padding:5px 0}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
     '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
-    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + sections + '</body></html>';
+    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + dutyReport(dutySchedule(view.type)) + sections + '</body></html>';
 }
 
 let attachmentUrl = null;

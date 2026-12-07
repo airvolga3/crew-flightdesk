@@ -79,6 +79,7 @@ function overview(model) {
     notice('Ожидается сверка полётного плана', 'После изменения загрузки диспетчер проверяет применимость выпущенного OFP.') : '';
   const crew = fleet[pack.type];
   const flight = flightForType(pack.type);
+  const duty = dutySchedule(pack.type);
   const names = group => group.map(member => '<li><strong>' + memberName(pack.type, member.id) +
     '</strong><span>' + member.label + '</span></li>').join('');
   const technicalCrew = crew.technical.length ?
@@ -93,6 +94,8 @@ function overview(model) {
   return review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-doc="ofp">Открыть OFP</button></div>' +
+    '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
+    '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +
@@ -413,14 +416,14 @@ document.addEventListener('click', event => {
   render();
   if (action) byId('feedback').textContent = messages[action] || '';
   const selector = leg !== undefined ? '[data-leg="' + leg + '"]' : tab ? '#tabs [data-tab="' + tab + '"]' :
-    phase ? '[data-phase="' + phase + '"]' :
+    phase ? '#phases [data-phase="' + phase + '"]' :
     scope ? '[data-scope="' + scope + '"]' : point ? '[data-point="' + point + '"]' :
     '[data-action="' + action + '"]:not(:disabled)';
   const target = document.querySelector(selector) ||
     document.querySelector('[data-action="' + (action === 'offline' ? 'online' : 'offline') + '"]') ||
     byId('choose-role');
   target?.focus({ preventScroll: true });
-  if (clicked.id === 'hero-map-link' || clicked.closest('.role-briefing')) byId('content').scrollIntoView({ block:'start' });
+  if (clicked.id === 'hero-map-link' || clicked.closest('.role-briefing, .duty-preview, .duty-actions') || phase === 'schedule') byId('content').scrollIntoView({ block:'start' });
 });
 
 window.addEventListener('resize', renderMaps);
