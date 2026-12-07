@@ -9,8 +9,9 @@ docs = project / 'docs'
 scripts = ['flight-data.js','documents.js','model.js','map-base.js','map.js',
            'journey-model.js','duty-schedule.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js',
            'map-interaction.js','planner-ui.js','role-briefing.js','team-sync.js','ui.js']
-def encoded_asset(name):
-    return 'url(data:image/jpeg;base64,' + b64encode((root/name).read_bytes()).decode('ascii') + ')'
+def encoded_asset(name, media_type):
+    encoded = b64encode((root/name).read_bytes()).decode('ascii')
+    return f'url(data:{media_type};base64,{encoded})'
 
 winter = (root/'winter-theme.css').read_text()
 for variant, image in {
@@ -20,8 +21,11 @@ for variant, image in {
     'B747': 'winter-b747.jpg',
     'FLEECE': 'winter-fleece.jpg',
 }.items():
-    winter = winter.replace(f'WINTER_{variant}_ASSET', encoded_asset(image))
+    winter = winter.replace(f'WINTER_{variant}_ASSET', encoded_asset(image, 'image/jpeg'))
+font_license = (root/'fonts/OFL-IBM-Plex.txt').read_text()
 head = ((root/'header.html').read_text()
+        .replace('<!-- CREW_FONT_LICENSE -->', f'<!--\n{font_license}-->')
+        .replace('CREW_PLEX_ROMAN', encoded_asset('fonts/ibm-plex-sans-roman.woff2', 'font/woff2'))
         .replace('/* CREW_VISUAL_THEME */',(root/'visual-theme.css').read_text())
         .replace('/* CREW_WINTER_THEME */',winter)
         .replace('/* CREW_PLANNER */',(root/'planner.css').read_text()))

@@ -53,7 +53,6 @@
   color: var(--ink);
 }
 [data-view-theme="winter"] .route-copy { grid-area: 1 / 1; padding: 14px 10px 14px 18px; }
-[data-view-theme="winter"] .route h1 { font-size: clamp(32px,3.8vw,57px); }
 [data-view-theme="winter"] .flight-meta { color: #536455; }
 [data-view-theme="winter"] .flight-meta strong { color: #7d3540; }
 [data-view-theme="winter"] .route-active { color: #304c41; }
@@ -107,11 +106,10 @@
   border-radius: 8px;
   font-size: 11px;
   line-height: 1.15;
-  font-weight: 720;
+  font-weight: 600;
 }
 [data-view-theme="winter"] .compact-route .route { grid-template-columns: minmax(0,1fr); padding: 6px 12px; }
 [data-view-theme="winter"] .compact-route .route-copy { padding: 8px; }
-[data-view-theme="winter"] .compact-route .route h1 { font-size: clamp(28px,3.8vw,42px); }
 [data-view-theme="winter"] .compact-route .winter-ornament { display: none; }
 
 [data-view-theme="winter"] .leg[aria-pressed=true] {
@@ -189,7 +187,7 @@
   .theme-button.holiday-button { white-space: nowrap; padding-inline: 6px; min-height: 38px; min-width: 75px; }
   [data-view-theme="winter"] .route { padding: 7px; border-radius: 17px 17px 0 0; }
   [data-view-theme="winter"] .route-copy { padding: 4px 4px 5px 7px; }
-  [data-view-theme="winter"] .route h1 { font-size: clamp(26px,7vw,41px); margin-block: 4px; }
+  [data-view-theme="winter"] .route h1 { margin-block: 4px; }
   [data-view-theme="winter"] .flight-meta { font-size: 11px; column-gap: 6px; }
   [data-view-theme="winter"] .route-active { font-size: 13px; margin-right: 0; }
   [data-view-theme="winter"] .route-status { margin-top: 3px; }
