@@ -19,11 +19,11 @@ export function createLocalServer(location = ':memory:') {
     replace: (row, old) => db.prepare('UPDATE rooms SET seq = ?, state = ?, auth = ? WHERE id = ? AND seq = ?')
       .run(row.seq, row.state, row.auth, row.id, old).changes === 1,
   };
-  const photos = {
+  const objects = {
     get: key => db.prepare('SELECT bytes FROM local_technical_photos WHERE key = ?').get(key)?.bytes,
     put: (key, bytes) => db.prepare('INSERT OR IGNORE INTO local_technical_photos (key, bytes) VALUES (?, ?)').run(key, bytes),
   };
-  const api = createSyncService(store, photos);
+  const api = createSyncService(store, objects);
   const files = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/index.html': ['index.html', 'text/html; charset=utf-8'],

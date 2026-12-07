@@ -67,6 +67,7 @@ function applySharedOperation(room, role, op, at) {
 function readRoomState(row) {
   const flight = JSON.parse(row.state);
   flight.journeys ??= legs.map(newSharedJourney);
+  flight.archives ??= legs.map(() => []);
   flight.duty ??= {};
   flight.stationServices = activeStationServices(JSON.parse(row.auth));
   // Recover the published historical package even in rooms closed before leg-scoped replacement existed.
@@ -90,6 +91,7 @@ function readRoomState(row) {
 
 function publicState(row, role) {
   const flight = readRoomState(row);
+  if (!canUseFlightArchive(flight.type, role)) delete flight.archives;
   return { role, seq: row.seq, expires: row.expires, flight: isStationRole(role) ? stationFlight(flight, role) : flight };
 }
 
@@ -125,7 +127,7 @@ function readTechnicalPhoto(data) {
 
 const technicalPhotoKey = (room, leg, entry, digest) => 'technical/' + room + '/' + leg + '/' + entry + '/' + digest + '.jpg';
 
-function createSyncService(store, photos) {
+function createSyncService(store, objects) {
   return async request => {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
@@ -141,7 +143,7 @@ function createSyncService(store, photos) {
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: {
         ...headers, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type, X-Flightdesk-Attachment', 'Access-Control-Max-Age': '600',
       } });
     }
     if (url.pathname === '/health' && request.method === 'GET') return json({ ready: true });
@@ -166,7 +168,7 @@ function createSyncService(store, photos) {
       return json({ id, invites, ...publicState(row, 'ground') }, 201);
     }
 
-    const match = url.pathname.match(/^\/v1\/rooms\/([^/]+)(?:\/photos\/([01])\/([^/]+))?$/);
+    const match = url.pathname.match(/^\/v1\/rooms\/([^/]+)(?:\/(photos|attachments)\/([01])\/([^/]+))?$/);
     if (!match || !roomPattern.test(match[1])) return json({ error: 'Комната не найдена.' }, 404);
     const id = match[1];
     const token = request.headers.get('authorization')?.replace(/^Bearer /, '');
@@ -175,14 +177,15 @@ function createSyncService(store, photos) {
     const first = await store.get(id);
     const role = first && JSON.parse(first.auth)[digest];
     if (!role || first.expires <= Date.now()) return json({ error: 'Приглашение недействительно или комната закрылась.' }, 403);
-    if (match[2] !== undefined) {
+    if (match[2] === 'attachments') return handleArchiveRequest(request, first, Number(match[3]), match[4], role, digest, store, objects, headers, json);
+    if (match[2] === 'photos') {
       if (request.method !== 'GET') return json({ error: 'Метод не поддерживается.' }, 405);
-      const [, , leg, entryId] = match;
+      const [, , , leg, entryId] = match;
       const state = readRoomState(first);
       const visible = !isStationRole(role) || (role === 'maintenance' && state.briefing.technical?.[leg]?.[entryId]?.sent);
       const entry = visible && journalIdPattern.test(entryId) && state.journeys[leg].entries.find(item => item.id === entryId);
       if (!entry?.photo) return json({ error: 'Фото не найдено.' }, 404);
-      const image = await photos.get(technicalPhotoKey(id, leg, entryId, entry.photo));
+      const image = await objects.get(technicalPhotoKey(id, leg, entryId, entry.photo));
       return image ? new Response(image, { headers: { ...headers, 'Content-Type': 'image/jpeg' } }) : json({ error: 'Фото не найдено.' }, 404);
     }
     if (request.method === 'GET') {
@@ -237,7 +240,7 @@ function createSyncService(store, photos) {
           ...publicState(row, role) }, 409);
       }
       if (photoBytes) {
-        await photos.put(technicalPhotoKey(id, operation.leg, operation.id, operation.photo), photoBytes);
+        await objects.put(technicalPhotoKey(id, operation.leg, operation.id, operation.photo), photoBytes);
         photoBytes = undefined;
       }
       const updated = { ...row, state: JSON.stringify(room), seq: row.seq + 1 };

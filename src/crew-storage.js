@@ -119,14 +119,8 @@ async function attachmentBlob(id) {
   return result instanceof Blob ? result : new Blob([result.bytes],{type:result.mime});
 }
 
-const safeFileTypes = {
-  pdf:'application/pdf', png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg',
-  webp:'image/webp', heic:'image/heic', heif:'image/heif', tif:'image/tiff', tiff:'image/tiff',
-};
-
 async function attachmentFile(file) {
-  const extension = file.name.split('.').at(-1).toLowerCase();
-  const mime = Object.hasOwn(safeFileTypes,extension) ? safeFileTypes[extension] : null;
+  const mime = archiveMime(file.name);
   if (!mime) throw new Error('Можно прикрепить PDF или изображение JPEG, PNG, WebP, HEIC или TIFF.');
   if (file.size === 0 || file.size > 30 * 1024 * 1024) throw new Error('Размер файла должен быть больше нуля и не превышать 30 МБ.');
   return { name: file.name, size: file.size, mime, bytes: await file.arrayBuffer() };

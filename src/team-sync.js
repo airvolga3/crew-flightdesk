@@ -99,7 +99,7 @@ function teamFormDrafts() {
   return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, key: form.dataset.draftKey, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
-      journal: form.dataset.form === 'journal' ? form : null,
+      liveForm: ['journal', 'attachment', 'shared-attachment'].includes(form.dataset.form) ? form : null,
       expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
   });
@@ -110,21 +110,24 @@ function restoreTeamFormDrafts(drafts) {
     let form = [...document.querySelectorAll('form[data-team-draft]')].find(item =>
       item.dataset.form === draft.kind && item.dataset.draftKey === draft.key);
     if (!form) continue;
-    if (draft.journal) {
-      form.replaceWith(draft.journal);
-      form = draft.journal;
+    const changed = (draft.revision !== undefined && form.dataset.revision !== draft.revision) ||
+      (draft.package !== undefined && form.dataset.package !== draft.package);
+    if (draft.liveForm) {
+      const disabled = form.querySelector('button[type=submit]').disabled;
+      form.replaceWith(draft.liveForm);
+      form = draft.liveForm;
+      form.querySelector('button[type=submit]').disabled = disabled || form.dataset.uploading === 'true';
     }
     form.dataset.unsaved = '';
     const parent = form.closest('details[data-operational-draft]');
     if (parent && draft.expanded) parent.open = true;
-    if (draft.revision !== undefined && (form.dataset.revision !== draft.revision ||
-        (draft.package !== undefined && form.dataset.package !== draft.package))) {
-      form.dataset.revision = draft.revision;
+    if (changed) {
+      if (draft.revision !== undefined) form.dataset.revision = draft.revision;
       if (draft.package !== undefined) form.dataset.package = draft.package;
       form.querySelector('[data-journey-action="refresh-data"]').hidden = false;
       badgeStatus(form, 'Изменились общие данные или пакет. Скопируйте нужные правки и откройте общую версию.');
     }
-    if (!draft.journal) for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
+    if (!draft.liveForm) for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
     if (draft.focus) {
       const field = form.elements[draft.focus];
       field?.focus({ preventScroll: true });
@@ -144,7 +147,7 @@ function updateTeamView() {
   const assignment = byId('assign-pilot-duties')?.elements.pilot;
   const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
     assignment.value : null;
-  if (['schedule', 'briefing', 'preparation', 'airborne', 'review'].includes(view.phase)) {
+  if (['schedule', 'briefing', 'preparation', 'airborne', 'archive', 'review'].includes(view.phase)) {
     render();
     restoreTeamFormDrafts(drafts);
     for (const key of openDuty) {
@@ -202,6 +205,7 @@ function disconnectTeam(session) {
 
 function leaveTeam(message = 'Вы вышли из учебной комнаты.') {
   clearTimeout(teamTimer);
+  if (byId('attachment-dialog').open) byId('attachment-dialog').close();
   teamSession = null;
   sharedFlight = null;
   if (soloView) Object.assign(view, soloView);

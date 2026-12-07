@@ -436,7 +436,57 @@ try {
   assert.equal((await maintenance()).status, 403);
   assert.equal((await getPhoto(techToken)).status, 403);
   assert.equal((await getPhoto(rotated.body.stationInvite.token)).status, 200);
-  console.log('PASS: private rooms, shared check-ins, fuel approvals, route proposals, scoped station participation and protected photos');
+
+  const archiveId = 'demo-original-sheet-01';
+  const archivePath = photoRoomPath + '/attachments/0/';
+  const pdf = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n');
+  const metadata = { name: 'Учебная ведомость.pdf', note: 'Демо-документ', category: 'load', package: 1 };
+  const upload = async (token, fileId, info, bytes = pdf, type = 'application/pdf') => {
+    const response = await fetch(root + archivePath + fileId, { method: 'POST', headers: {
+      Authorization: 'Bearer ' + token, 'Content-Type': type,
+      'X-Flightdesk-Attachment': encodeURIComponent(JSON.stringify(info)),
+    }, body: bytes });
+    return { status: response.status, body: await response.json() };
+  };
+  const downloadOriginal = (roleToken, fileId = archiveId) => fetch(root + archivePath + fileId,
+    { headers: roleToken ? { Authorization: 'Bearer ' + roleToken } : {} });
+  assert.equal((await downloadOriginal()).status, 401);
+  assert.equal((await upload(fuelToken, archiveId, metadata)).status, 404);
+  assert.equal((await upload(photoRoom.invites.firstOfficer, archiveId, { ...metadata, package: 77 })).status, 409);
+  assert.equal((await upload(photoRoom.invites.firstOfficer, archiveId, metadata, Buffer.from('<html>'))).status, 400);
+  const archived = await upload(photoRoom.invites.firstOfficer, archiveId, metadata);
+  assert.equal(archived.status, 200);
+  const record = archived.body.flight.archives[0][0];
+  assert.deepEqual([record.aircraft, record.package, record.author, record.size], ['ДЕМО-31', 1, 'Второй пилот · Наталья Ильина', pdf.length]);
+  assert.equal((await upload(photoRoom.invites.firstOfficer, archiveId, metadata)).body.seq, archived.body.seq);
+  assert.equal((await upload(photoRoom.invites.firstOfficer, archiveId, { ...metadata, note: 'Другое примечание' })).status, 409);
+  assert.equal((await downloadOriginal(techRoom.invites.captain)).status, 403);
+  assert.equal((await downloadOriginal(rotated.body.stationInvite.token)).status, 404);
+  for (const role of ['ground', 'captain']) {
+    const response = await downloadOriginal(photoRoom.invites[role]);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/pdf');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), pdf);
+  }
+  assert.equal((await writePhoto('captain', { kind: 'ofp', leg: 0, key: ofpKey(currentFuel, 0) })).status, 200);
+  const fact = await writePhoto('firstOfficer', { ...actual, previous: (await writePhoto('ground')).body.flight.journeys[0].revision });
+  assert.equal(fact.status, 200);
+  const closedArchive = await writePhoto('captain', close(fact.body.flight.journeys[0].revision));
+  assert.equal(closedArchive.status, 200);
+  const replacementId = 'demo-original-sheet-02';
+  const correction = { ...metadata, name: 'Ведомость с уточнением.pdf', note: 'Уточнена опись', replaces: archiveId };
+  assert.equal((await upload(photoRoom.invites.firstOfficer, replacementId, correction)).status, 409);
+  assert.equal((await upload(photoRoom.invites.ground, replacementId, { ...metadata, note: 'Без опорной записи' })).status, 409);
+  const corrected = await upload(photoRoom.invites.ground, replacementId, correction);
+  assert.equal(corrected.status, 200);
+  assert.equal(corrected.body.flight.archives[0][1].afterClosure, true);
+  assert.equal(corrected.body.flight.archives[0][1].replaces, archiveId);
+  assert.deepEqual(corrected.body.flight.journeys[0], closedArchive.body.flight.journeys[0]);
+  assert.equal((await downloadOriginal(photoRoom.invites.captain, archiveId)).status, 200);
+  assert.equal((await downloadOriginal(photoRoom.invites.captain, replacementId)).status, 200);
+  assert.equal((await upload(photoRoom.invites.ground, 'demo-archive-fork-01', correction)).status, 409);
+  console.log('PASS: private rooms, flight coordination, station roles, photos, original files and append-only archive revisions');
 } finally {
   server.close();
 }

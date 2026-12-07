@@ -138,6 +138,13 @@ function airbornePane(model,index) {
 }
 
 function archivePane(model,index) {
+  const local = localArchivePane(model, index);
+  const shared = teamSession && canUseFlightArchive(view.type, view.role);
+  return '<div class="inline-actions"><button class="action" data-journey-action="briefing-docs">Открыть выпущенные документы</button></div>' +
+    (shared ? sharedArchivePane(model, index) + '<details data-operational-draft><summary>Файлы на этом устройстве</summary>' + local + '</details>' : local);
+}
+
+function localArchivePane(model, index) {
   const trip = journeys[view.type][index];
   const accept = 'accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.tif,.tiff"';
   const list = trip.attachments.length ? '<ul class="file-list">' + trip.attachments.map(item =>
@@ -146,13 +153,13 @@ function archivePane(model,index) {
     ' UTC</small>' + (item.note ? '<p>' + escapeText(item.note) + '</p>' : '') + '</div><button class="action" data-file-id="' +
     item.id + '">Открыть</button></li>').join('') + '</ul>' :
     '<p class="hint">В этом плече пока нет приложенных оригиналов. Выпущенный пакет доступен в брифинге.</p>';
-  const upload = canWrite(model) ? '<form data-form="attachment" class="ops-form"><div class="input-grid">' +
+  const upload = canWrite(model) ? '<form data-form="attachment"' + (teamSession ? ' data-team-draft' : '') + ' class="ops-form"><div class="input-grid">' +
     choose('category','Раздел архива',archiveKinds) + '<label>Файл из «Файлов» или медиатеки<input type="file" name="files" ' + accept +
     ' multiple></label><label>Сфотографировать документ<input type="file" name="camera" accept="image/*" capture="environment"></label></div>' +
     textarea('note','Примечание к вложению','',500) + '<p class="hint">PDF и фото до 30 МБ на файл. Оригиналы привязаны к выбранному плечу.</p>' +
     submit('Прикрепить к плечу') + formMessage + '</form>' : '';
-  return '<div class="inline-actions"><button class="action" data-journey-action="briefing-docs">Открыть выпущенные документы</button></div>' +
-    '<section class="ops-section"><h3>Оригиналы и сканы</h3>' + (teamSession ? textBlock('Файлы хранятся на этом устройстве.') : '') + upload + list + '</section>';
+  return '<section class="ops-section"><h3>' + (teamSession ? 'Локальные оригиналы и сканы' : 'Оригиналы и сканы') + '</h3>' +
+    (teamSession ? textBlock('Локальные файлы доступны на этом устройстве.') : '') + upload + list + '</section>';
 }
 
 function showValue(value, unit, missing = '—') {
@@ -270,6 +277,10 @@ document.addEventListener('submit',async event => {
     if (!writing && !form.querySelector('button[type=submit]').disabled) await saveRouteProposalForm(form);
     return;
   }
+  if (kind === 'shared-attachment') {
+    if (!writing) await saveSharedAttachment(form);
+    return;
+  }
   const model = details();
   if (writing || !canWrite(model)) return;
   const { trip: shownTrip, pack } = journeyContext(model);
@@ -366,7 +377,8 @@ function reportHtml(model) {
   const sections = contexts.map(({trip,basis,active,comparable},i) => {
     const metrics = comparable ? metricTable(reviewMetrics(trip,basis),'План-факт · UTC и кг') : textBlock('Ожидается выпущенный OFP.');
     const remarks = comparable ? reviewAttention(trip,basis,active) : [];
-    const originals = trip.attachments.map(item => '<li>' + escapeText(item.name) + ' · ' + archiveKinds[item.category] + '</li>').join('');
+    const originals = teamSession ? sharedArchiveReport(i) : trip.attachments.map(item =>
+      '<li>' + escapeText(item.name) + ' · ' + archiveKinds[item.category] + '</li>').join('');
     const edits = (trip.actualChanges || []).flatMap(change => change.fields.map(field => [
       shortUTC(change.at) + ' UTC',escapeText(change.author),field.label,
       escapeText(field.prior ?? '—'),escapeText(field.next ?? '—'),
@@ -394,25 +406,31 @@ function reportHtml(model) {
 }
 
 let attachmentUrl = null;
+let attachmentRequest = 0;
 const fileDialog = () => document.getElementById('attachment-dialog');
 async function openAttachment(id) {
   const trip = journeys[view.type][view.leg];
   const item = trip.attachments.find(item => item.id === id);
   if (!item) return;
+  await presentAttachment(item, archiveKinds[item.category] + ' · ' + item.author + (item.note ? ' · ' + item.note : ''), () => attachmentBlob(id));
+}
+
+async function presentAttachment(item, caption, readFile) {
+  const request = ++attachmentRequest;
   byId('attachment-name').textContent = item.name;
   byId('attachment-detail').textContent = 'Читаем оригинал…';
   byId('attachment-download').hidden = true;
   fileDialog().showModal();
   try {
-    const blob = await attachmentBlob(id);
-    if (!fileDialog().open) return;
+    const blob = await readFile();
+    if (!fileDialog().open || request !== attachmentRequest) return;
     attachmentUrl = URL.createObjectURL(blob);
     const anchor = byId('attachment-download');
     anchor.href = attachmentUrl;
     anchor.download = item.name;
     anchor.hidden = false;
     const detail = byId('attachment-detail');
-    detail.textContent = archiveKinds[item.category] + ' · ' + item.author + (item.note ? ' · ' + item.note : '');
+    detail.textContent = caption;
     if (['image/png','image/jpeg','image/webp'].includes(item.mime)) {
       const img = Object.assign(document.createElement('img'), { src:attachmentUrl, alt:'Содержание вложения' });
       detail.append(img);
@@ -424,11 +442,12 @@ async function openAttachment(id) {
       detail.append(document.createElement('br'),preview);
     }
   } catch (error) {
-    byId('attachment-detail').textContent = error.message;
+    if (fileDialog().open && request === attachmentRequest) byId('attachment-detail').textContent = error.message;
   }
 }
 
 fileDialog().addEventListener('close',() => {
+  attachmentRequest++;
   const closedUrl = attachmentUrl;
   if (closedUrl) setTimeout(() => URL.revokeObjectURL(closedUrl),60000);
   attachmentUrl = null;
@@ -439,6 +458,7 @@ document.addEventListener('click',async event => {
   if (!target) return;
   const { journeyAction, fileId } = target.dataset;
   if (fileId) { await openAttachment(fileId); return; }
+  if (target.dataset.sharedFile) { await openSharedAttachment(target.dataset.sharedFile, view.leg); return; }
   if (journeyAction === 'briefing-docs') {
     view.phase = 'briefing'; view.tab = 'documents';
     render();
