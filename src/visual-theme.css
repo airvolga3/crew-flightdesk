@@ -499,6 +499,17 @@ dialog::backdrop { background: #081810bb; }
 
 .technical-handover { margin-block: 14px; }
 .handover-records, .handover-marks { list-style: none; padding: 0; margin: 8px 0; }
+.technical-input { border-inline-start: 2px solid var(--line); padding-inline-start: 12px; }
+.technical-preview { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-block: 8px; }
+.technical-photo { margin: 8px 0; }
+.technical-photo img, .technical-preview img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 260px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.technical-preview img { max-block-size: 130px; }
 .handover-records > li { border-top: 1px solid var(--line); padding-block: 9px; overflow-wrap: anywhere; }
 .handover-marks { color: var(--muted); font-size: 13px; }
 .handover-marks li + li { margin-top: 3px; }

@@ -337,6 +337,7 @@ function render() {
   byId('side').innerHTML = briefing ? (model.dispatch ? groundStatus(model) : deviceStatus(model)) + scenarios(model) : journeySidebar(model);
   showStorage();
   renderTeamStatus();
+  watchTechnicalPhotos();
 }
 
 const messages = {

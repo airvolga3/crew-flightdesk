@@ -31,7 +31,9 @@ function technicalHandoverSection(model, incoming) {
     }
     return '<li><strong>' + escapeText(aircraft ?? 'Борт не указан в ранее созданной записи') + '</strong>' +
       '<p class="hint">Плечо ' + (leg + 1) + (entry.package ? ' · пакет v' + entry.package : '') + ' · ' +
-      'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p><p>' + escapeText(entry.note) + '</p>' +
+      'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p>' +
+      (entry.category ? '<p><strong>' + journalEntryLabel(entry) + '</strong></p>' : '') + '<p>' + escapeText(entry.note) + '</p>' +
+      technicalEntryPhoto(entry, leg) +
       '<p class="hint">Отметки приложения</p><ul class="handover-marks">' +
       marks.map(mark => '<li>' + mark + '</li>').join('') + '</ul>' + (controls ? '<div class="inline-actions">' + controls + '</div>' : '') + '</li>';
   };

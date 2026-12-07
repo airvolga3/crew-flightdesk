@@ -8,7 +8,7 @@ root = project / 'src'
 docs = project / 'docs'
 scripts = ['flight-data.js','documents.js','model.js','map-base.js','map.js',
            'journey-model.js','aircraft-handover.js','duty-schedule.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js',
-           'map-interaction.js','planner-ui.js','role-briefing.js','team-sync.js','team-journal.js','tech-handover-ui.js','ui.js']
+           'map-interaction.js','planner-ui.js','role-briefing.js','team-sync.js','team-journal.js','tech-journal-ui.js','tech-handover-ui.js','ui.js']
 def encoded_asset(name, media_type):
     encoded = b64encode((root/name).read_bytes()).decode('ascii')
     return f'url(data:{media_type};base64,{encoded})'

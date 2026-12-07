@@ -62,13 +62,13 @@ async function flushTeamJournal(session) {
       const item = session.journalQueue.find(entry => !entry.error);
       if (!item) break;
       const response = await sendTeamOperation(item.operation, { quiet: true });
-      if (!response || response.body?.retryable || ![200, 409].includes(response.status)) break;
+      if (!response || response.body?.retryable || ![200, 400, 409, 413].includes(response.status)) break;
       if (response.status === 200) {
         session.journalQueue = session.journalQueue.filter(entry => entry.key !== item.key);
         try { await writeTeamRecord(item.key, null); } catch { /* The same event ID is safe to retry. */ }
         if (teamSession === session && view.phase === 'airborne') teamMessage('Запись появилась в общем бортжурнале.');
       } else {
-        item.error = response.body.error;
+        item.error = response.body?.error || 'Сервер отклонил запись. Она сохранена на устройстве.';
         try { await writeTeamRecord(item.key, item); } catch { /* Keep the rejected entry available in this tab. */ }
       }
       if (teamSession === session && ['airborne', 'review'].includes(view.phase)) updateTeamView();
@@ -83,20 +83,21 @@ function pendingJournalSection(leg) {
   if (!pending.length) return '';
   return '<h3>Записи на этом устройстве</h3><ol class="timeline">' + pending.map(item => {
     const { values } = item.operation;
-    return '<li><strong>' + journalKinds[values.kind] + ' · ' + shortUTC(values.at) + ' UTC</strong><p>' +
+    return '<li><strong>' + journalEntryLabel(values) + ' · ' + shortUTC(values.at) + ' UTC</strong><p>' +
       escapeText(item.error || 'Ожидает отправки') + '</p>' + (values.point ? '<p>Точка ' + escapeText(points[values.point]?.name) + '</p>' : '') +
       (values.fuel == null ? '' : '<p>Остаток ' + kg(values.fuel) + '</p>') +
-      (values.note ? '<p>' + escapeText(values.note) + '</p>' : '') + '</li>';
+      (values.note ? '<p>' + escapeText(values.note) + '</p>' : '') +
+      technicalEntryPhoto(item.operation, leg) + '</li>';
   }).join('') + '</ol>';
 }
 
-async function saveSharedJourneyForm(form, kind, leg, values, trip) {
+async function saveSharedJourneyForm(form, kind, leg, values, trip, photoData) {
   const session = teamSession;
   const isCurrent = () => teamSession === session && view.leg === leg;
   if (kind === 'journal') {
     const row = readJournal(values, leg);
     const source = row.kind === 'tech' ? { package: trip.basis?.version ?? details().pack.number } : {};
-    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row, ...source });
+    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row, ...source, ...(photoData ? { photoData } : {}) });
     if (isCurrent()) {
       const currentForm = document.querySelector('[data-form="journal"]');
       if (currentForm) delete currentForm.dataset.unsaved;

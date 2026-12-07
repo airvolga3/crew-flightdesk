@@ -1,6 +1,7 @@
 const journeyOperations = new Set(['journal', 'journey-actual', 'journey-debrief', 'journey-close', 'journey-receive']);
 const journalLimit = 80;
 const journeyEditLimit = 50;
+const journalIdPattern = /^[a-zA-Z0-9-]{12,64}$/;
 
 function newSharedJourney() {
   return { ...newJourney(), revision: 0, closed: null, receipt: null };
@@ -13,16 +14,18 @@ function confirmedJourneyBasis(room, leg) {
 }
 
 function recordSharedJournal(trip, operation, leg, stamp) {
-  const { id, values } = operation;
-  if (typeof id !== 'string' || !/^[a-zA-Z0-9-]{12,64}$/.test(id) || !values || typeof values !== 'object') return false;
+  const { id, values, photo } = operation;
+  if (typeof id !== 'string' || !journalIdPattern.test(id) || !values || typeof values !== 'object') return false;
   const row = readJournal(values, leg);
   const existing = trip.entries.find(entry => entry.id === id);
   if (existing) return existing.actor === stamp.actor &&
     Object.entries(row).every(([key, value]) => existing[key] === value) &&
+    existing.category === row.category && existing.photo === photo &&
     (operation.package === undefined || existing.package === stamp.package) ? 'unchanged' : false;
   if (trip.closed) throw new Error('Плечо передано в ЦУП. Новая запись осталась на вашем устройстве.');
   if (trip.entries.length >= journalLimit) throw new Error('Достигнут предел учебного бортжурнала. Запись осталась на вашем устройстве.');
   trip.entries.push({ ...row, id, actor: stamp.actor, author: stamp.author, enteredAt: stamp.at,
+    ...(photo ? { photo } : {}),
     ...(stamp.aircraft ? { aircraft: stamp.aircraft, package: stamp.package } : {}) });
   return true;
 }

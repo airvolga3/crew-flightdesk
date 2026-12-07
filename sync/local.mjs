@@ -10,6 +10,7 @@ export function createLocalServer(location = ':memory:') {
   const db = new DatabaseSync(location);
   const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
   if (!db.prepare("SELECT name FROM sqlite_master WHERE name = 'rooms'").get()) db.exec(schema);
+  db.exec('CREATE TABLE IF NOT EXISTS local_technical_photos (key TEXT PRIMARY KEY, bytes BLOB NOT NULL)');
   const store = {
     get: id => db.prepare('SELECT * FROM rooms WHERE id = ?').get(id),
     removeExpired: now => db.prepare('DELETE FROM rooms WHERE expires <= ?').run(now),
@@ -18,7 +19,11 @@ export function createLocalServer(location = ':memory:') {
     replace: (row, old) => db.prepare('UPDATE rooms SET seq = ?, state = ? WHERE id = ? AND seq = ?')
       .run(row.seq, row.state, row.id, old).changes === 1,
   };
-  const api = createSyncService(store);
+  const photos = {
+    get: key => db.prepare('SELECT bytes FROM local_technical_photos WHERE key = ?').get(key)?.bytes,
+    put: (key, bytes) => db.prepare('INSERT OR IGNORE INTO local_technical_photos (key, bytes) VALUES (?, ?)').run(key, bytes),
+  };
+  const api = createSyncService(store, photos);
   const files = {
     '/': ['index.html', 'text/html; charset=utf-8'],
     '/index.html': ['index.html', 'text/html; charset=utf-8'],

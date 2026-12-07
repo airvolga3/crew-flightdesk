@@ -3,12 +3,17 @@ const roomPattern = /^[a-f0-9]{24}$/;
 const invitePattern = /^[a-f0-9]{48}$/;
 const sharedActions = new Set(['sync', 'review', 'replace-aircraft', 'load-revision', 'release-ofp', 'confirm-load', 'station-change', 'release-station-docs', 'accept-station-load']);
 const publicAppOrigin = 'https://airvolga3.github.io';
+const operationLimit = Math.ceil(technicalPhotoLimit / 3) * 4 + 12 * 1024;
 
 const tokenBytes = count => Array.from(crypto.getRandomValues(new Uint8Array(count)), byte =>
   byte.toString(16).padStart(2, '0')).join('');
 
 async function tokenDigest(value) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return bytesDigest(new TextEncoder().encode(value));
+}
+
+async function bytesDigest(bytes) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
@@ -56,7 +61,7 @@ function publicState(row, role) {
   return { role, seq: row.seq, expires: row.expires, flight: readRoomState(row) };
 }
 
-async function parseBody(request) {
+async function parseBody(request, limit = 8192) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('Empty request');
   const decoder = new TextDecoder();
@@ -66,7 +71,7 @@ async function parseBody(request) {
     const { value, done } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > 8192) {
+    if (length > limit) {
       await reader.cancel();
       throw new Error('Request too large');
     }
@@ -77,7 +82,18 @@ async function parseBody(request) {
   return value;
 }
 
-function createSyncService(store) {
+function readTechnicalPhoto(data) {
+  if (typeof data !== 'string' || data.length > Math.ceil(technicalPhotoLimit / 3) * 4 || data.length % 4 ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) throw new Error('Приложите фото JPEG до 320 КБ.');
+  const bytes = Uint8Array.from(atob(data), character => character.charCodeAt(0));
+  if (bytes.length < 16 || bytes.length > technicalPhotoLimit || bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255 ||
+      bytes.at(-2) !== 255 || bytes.at(-1) !== 217) throw new Error('Файл не является фотографией JPEG.');
+  return bytes;
+}
+
+const technicalPhotoKey = (room, leg, entry, digest) => 'technical/' + room + '/' + leg + '/' + entry + '/' + digest + '.jpg';
+
+function createSyncService(store, photos) {
   return async request => {
     const url = new URL(request.url);
     const origin = request.headers.get('origin');
@@ -118,7 +134,7 @@ function createSyncService(store) {
       return json({ id, invites, ...publicState(row, 'ground') }, 201);
     }
 
-    const match = url.pathname.match(/^\/v1\/rooms\/([^/]+)$/);
+    const match = url.pathname.match(/^\/v1\/rooms\/([^/]+)(?:\/photos\/([01])\/([^/]+))?$/);
     if (!match || !roomPattern.test(match[1])) return json({ error: 'Комната не найдена.' }, 404);
     const id = match[1];
     const token = request.headers.get('authorization')?.replace(/^Bearer /, '');
@@ -127,13 +143,32 @@ function createSyncService(store) {
     const first = await store.get(id);
     const role = first && JSON.parse(first.auth)[digest];
     if (!role || first.expires <= Date.now()) return json({ error: 'Приглашение недействительно или комната закрылась.' }, 403);
+    if (match[2] !== undefined) {
+      if (request.method !== 'GET') return json({ error: 'Метод не поддерживается.' }, 405);
+      const [, , leg, entryId] = match;
+      const entry = journalIdPattern.test(entryId) && readRoomState(first).journeys[leg].entries.find(item => item.id === entryId);
+      if (!entry?.photo) return json({ error: 'Фото не найдено.' }, 404);
+      const image = await photos.get(technicalPhotoKey(id, leg, entryId, entry.photo));
+      return image ? new Response(image, { headers: { ...headers, 'Content-Type': 'image/jpeg' } }) : json({ error: 'Фото не найдено.' }, 404);
+    }
     if (request.method === 'GET') {
       return url.searchParams.get('since') === String(first.seq) ? new Response(null, { status: 204, headers }) :
         json(publicState(first, role));
     }
     if (request.method !== 'POST') return json({ error: 'Метод не поддерживается.' }, 405);
     let operation;
-    try { operation = await parseBody(request); } catch { return json({ error: 'Неверные данные действия.' }, 400); }
+    try { operation = await parseBody(request, operationLimit); } catch { return json({ error: 'Неверные данные действия.' }, 400); }
+    delete operation.photo;
+    let photoBytes;
+    if (operation.photoData !== undefined) {
+      if (role === 'ground' || operation.kind !== 'journal' || operation.values?.kind !== 'tech' ||
+          !operation.values.category || typeof operation.package !== 'number') {
+        return json({ error: 'Фото можно приложить к технической записи экипажа с указанным бортом и категорией.' }, 409);
+      }
+      try { photoBytes = readTechnicalPhoto(operation.photoData); }
+      catch (error) { return json({ error: error.message }, 409); }
+      operation.photo = await bytesDigest(photoBytes);
+    }
 
     let row = first;
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -143,6 +178,10 @@ function createSyncService(store) {
       if (applied !== true) {
         return json({ error: applied?.error || 'Отметка не внесена. Проверьте права роли и актуальную версию данных.',
           ...publicState(row, role) }, 409);
+      }
+      if (photoBytes) {
+        await photos.put(technicalPhotoKey(id, operation.leg, operation.id, operation.photo), photoBytes);
+        photoBytes = undefined;
       }
       const updated = { ...row, state: JSON.stringify(room), seq: row.seq + 1 };
       if (await store.replace(updated, row.seq)) return json(publicState(updated, role));

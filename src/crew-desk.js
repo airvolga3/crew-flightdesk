@@ -75,7 +75,7 @@ function preparationPane(model, index) {
       formMessage + '</form>' : textBlock('Записи вносятся с устройства назначенного участника.'));
 }
 
-function journalTable(trip) {
+function journalTable(trip, leg, report = false) {
   if (!trip.entries.length) return '<p class="hint">Записей в этом плече пока нет.</p>';
   const entries = [...trip.entries].sort((a,b) => a.at.localeCompare(b.at));
   return '<ol class="timeline">' + entries.map(entry => {
@@ -84,11 +84,12 @@ function journalTable(trip) {
       '<p class="hint">План по OFP в этой точке ' + kg(planned.remaining) + ' · факт − план ' +
       (entry.fuel > planned.remaining ? '+' : '') + kg(entry.fuel - planned.remaining) + '</p>' : '';
     return '<li>' +
-    '<strong>' + journalKinds[entry.kind] + '</strong> <span class="hint">' +
+    '<strong>' + journalEntryLabel(entry) + '</strong> <span class="hint">' +
     shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) +
     (entry.aircraft ? ' · ' + escapeText(entry.aircraft) + (entry.package ? ' · пакет v' + entry.package : '') : '') + '</span><p>' +
     (entry.point ? points[entry.point].id + ' · ' + points[entry.point].name + ' · ' : '') +
-    (entry.fuel == null ? '' : 'Остаток ' + kg(entry.fuel) + ' · ') + escapeText(entry.note) + '</p>' + comparison + '</li>';
+    (entry.fuel == null ? '' : 'Остаток ' + kg(entry.fuel) + ' · ') + escapeText(entry.note) + '</p>' + comparison +
+    technicalEntryPhoto(entry, leg, report) + '</li>';
   }).join('') + '</ol>';
 }
 
@@ -106,7 +107,8 @@ function airbornePane(model,index) {
   const manual = mayJournal ? '<form data-form="journal"' + (teamSession ? ' data-team-draft' : '') + ' class="ops-form"><div class="input-grid">' +
     choose('kind','Тип записи',journalKinds,'', view.role === 'radio' ? 'radio' : view.role === 'navigator' ? 'waypoint' : '') + utcInput('at','Дата и время UTC','',true) +
     choose('point','Точка маршрута',fixOptions,'Без привязки к точке') + kgInput('fuel','Измеренный остаток, кг','') +
-    '</div>' + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) + submit('Добавить запись') + formMessage + '</form>' : '';
+    '</div>' + technicalJournalFields() + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) +
+    technicalDictationControls() + submit('Добавить запись') + formMessage + '</form>' : '';
   const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' class="ops-form"><div class="input-grid">' +
     actualTimes.map(([key,label]) => utcInput(key,label + ' UTC',trip.actual[key])).join('') +
     actualNumbers.map(([key,label]) => kgInput(key,label,trip.actual[key])).join('') + '</div>' +
@@ -119,7 +121,7 @@ function airbornePane(model,index) {
   return plannerShortcut + demonstration + '<section class="ops-section"><h3>Запись экипажа</h3>' +
     (editable ? '<p class="hint">Время UTC. Для контроля топлива можно выбрать точку и внести измеренный остаток.</p>' : '') +
     (teamSession && !trip.closed && editable ? '<p class="hint">При потере связи добавленные записи остаются в очереди на этом устройстве.</p>' : '') +
-    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section>' +
+    manual + journalTable(trip, index) + (teamSession ? pendingJournalSection(index) : '') + '</section>' +
     technicalHandoverSection(model, false) + '<section class="ops-section"><h3>Фактическое выполнение</h3>' +
     (mayEditActual ? '<p class="hint">При переходе через полночь укажите следующую дату.' + (teamSession ? ' Для сохранения факта нужна связь.' : '') + '</p>' : '') +
     actual + '</section>';
@@ -265,10 +267,11 @@ document.addEventListener('submit',async event => {
   let files = [];
   let applied = false;
   try {
+    const photoData = kind === 'journal' && values.kind === 'tech' ? technicalDraftPhoto(form, values) : '';
     if (shared) {
       writing = true;
       form.querySelector('button[type=submit]').disabled = true;
-      await saveSharedJourneyForm(form, kind, index, values, trip);
+      await saveSharedJourneyForm(form, kind, index, values, trip, photoData);
       return;
     }
     if (kind === 'fuel-request') {
@@ -285,7 +288,7 @@ document.addEventListener('submit',async event => {
     if (kind === 'journal') {
       const row = readJournal(values,index);
       const source = row.kind === 'tech' ? { aircraft: basis.aircraft, package: basis.version } : {};
-      trip.entries.push({ ...row, author, enteredAt, id:localId(), ...source });
+      trip.entries.push({ ...row, author, enteredAt, id:localId(), ...source, ...(photoData ? { photoData } : {}) });
       if (planUsable(model,pack)) trip.basis ||= basis;
       applied = true;
     }
@@ -358,7 +361,7 @@ function reportHtml(model) {
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
       (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
-      '<h3>Журнал экипажа</h3>' + journalTable(trip) +
+      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
       '<h3>Опись приложений</h3>' + (originals ? '<ul>' + originals + '</ul>' : '<p>Вложений пока нет.</p>') +
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
@@ -367,6 +370,7 @@ function reportHtml(model) {
     '<title>' + reportTitle + '</title><style>body{max-width:950px;margin:22px auto;padding:0 12px;color:#172a39;font:15px/1.5 system-ui,sans-serif}' +
     'table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:left;vertical-align:top;border:1px solid #d3ddd9;padding:6px;overflow-wrap:anywhere}' +
     'caption{text-align:left;font-weight:bold}th{background:#e3f0e9}section{margin:26px 0}.hint{color:#4c6270}.timeline li{padding:5px 0}' +
+    '.technical-photo{margin:8px 0}.technical-photo img{max-width:100%;max-height:300px}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
     '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
     spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + (teamSession ? '' : dutyReport(dutySchedule(view.type))) + sections + '</body></html>';

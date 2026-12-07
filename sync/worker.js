@@ -19,8 +19,12 @@ export default {
         return result.meta.changes === 1;
       },
     };
+    const photos = {
+      get: async key => (await env.BUCKET.get(key))?.body,
+      put: (key, bytes) => env.BUCKET.put(key, bytes),
+    };
     try {
-      return await createSyncService(store)(request);
+      return await createSyncService(store, photos)(request);
     } catch {
       return Response.json({ error: 'Сервер синхронизации временно недоступен.' }, { status: 503,
         headers: { 'Access-Control-Allow-Origin': publicAppOrigin, 'Cache-Control': 'no-store' } });

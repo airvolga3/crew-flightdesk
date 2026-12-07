@@ -92,21 +92,26 @@ function teamFormDrafts() {
   return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, revision: form.dataset.revision, inputs: new FormData(form),
+      journal: form.dataset.form === 'journal' ? form : null,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
   });
 }
 
 function restoreTeamFormDrafts(drafts) {
   for (const draft of drafts) {
-    const form = document.querySelector('[data-form="' + draft.kind + '"]');
+    let form = document.querySelector('[data-form="' + draft.kind + '"]');
     if (!form) continue;
+    if (draft.journal) {
+      form.replaceWith(draft.journal);
+      form = draft.journal;
+    }
     form.dataset.unsaved = '';
     if (draft.revision !== undefined && form.dataset.revision !== draft.revision) {
       form.dataset.revision = draft.revision;
       form.querySelector('[data-journey-action="refresh-data"]').hidden = false;
       badgeStatus(form, 'Другой участник обновил данные. Скопируйте нужные правки и откройте общую версию.');
     }
-    for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
+    if (!draft.journal) for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
     if (draft.focus) {
       const field = form.elements[draft.focus];
       field?.focus({ preventScroll: true });

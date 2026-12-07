@@ -805,6 +805,17 @@ dialog::backdrop { background: #081810bb; }
 
 .technical-handover { margin-block: 14px; }
 .handover-records, .handover-marks { list-style: none; padding: 0; margin: 8px 0; }
+.technical-input { border-inline-start: 2px solid var(--line); padding-inline-start: 12px; }
+.technical-preview { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-block: 8px; }
+.technical-photo { margin: 8px 0; }
+.technical-photo img, .technical-preview img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 260px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.technical-preview img { max-block-size: 130px; }
 .handover-records > li { border-top: 1px solid var(--line); padding-block: 9px; overflow-wrap: anywhere; }
 .handover-marks { color: var(--muted); font-size: 13px; }
 .handover-marks li + li { margin-top: 3px; }
@@ -1894,6 +1905,17 @@ const journalKinds = {
   fuel: 'Контроль топлива', waypoint: 'Прохождение точки', route: 'Маршрут и ОВД',
   weather: 'Погода', radio: 'Сообщение по связи', tech: 'Техническая запись', delay: 'Задержка', note: 'Другая запись',
 };
+const technicalCategories = {
+  'cargo-door': 'Грузолюк или грузовая дверь',
+  'cargo-restraint': 'Крепление груза или грузовая система',
+  'flight-deck': 'Приборы или индикация в кабине',
+  'radio-navigation': 'Связь или навигация',
+  'fluid-leak': 'Следы утечки жидкости',
+  'exterior-damage': 'Повреждение или следы удара',
+  'lighting': 'Наружное или кабинное освещение',
+  'other': 'Другое техническое замечание',
+};
+const technicalPhotoLimit = 320 * 1024;
 const archiveKinds = {
   fuel: 'Чек заправки', load: 'Загрузка и груз', flight: 'Полетный документ',
   handling: 'Наземное обслуживание', technical: 'Технический документ', other: 'Прочее',
@@ -2041,7 +2063,11 @@ function readJournal(values, leg) {
   if (values.kind === 'tech' && !note) throw new Error('Опишите техническое замечание.');
   if (values.kind === 'radio' && !note) throw new Error('Внесите адресата или отправителя, канал и содержание сообщения.');
   if (!note && !point && fuel === null) throw new Error('Добавьте точку, остаток топлива или запись экипажа.');
-  return { kind: values.kind, at, point, fuel, note };
+  const category = values.kind === 'tech' ? values.category : '';
+  if (category && (typeof category !== 'string' || !Object.hasOwn(technicalCategories, category))) {
+    throw new Error('Выберите типовое замечание из списка.');
+  }
+  return { kind: values.kind, at, point, fuel, note, ...(category ? { category } : {}) };
 }
 
 function cleanNote(value, limit) { return String(value ?? '').trim().slice(0,limit); }
@@ -2895,7 +2921,7 @@ function preparationPane(model, index) {
       formMessage + '</form>' : textBlock('Записи вносятся с устройства назначенного участника.'));
 }
 
-function journalTable(trip) {
+function journalTable(trip, leg, report = false) {
   if (!trip.entries.length) return '<p class="hint">Записей в этом плече пока нет.</p>';
   const entries = [...trip.entries].sort((a,b) => a.at.localeCompare(b.at));
   return '<ol class="timeline">' + entries.map(entry => {
@@ -2904,11 +2930,12 @@ function journalTable(trip) {
       '<p class="hint">План по OFP в этой точке ' + kg(planned.remaining) + ' · факт − план ' +
       (entry.fuel > planned.remaining ? '+' : '') + kg(entry.fuel - planned.remaining) + '</p>' : '';
     return '<li>' +
-    '<strong>' + journalKinds[entry.kind] + '</strong> <span class="hint">' +
+    '<strong>' + journalEntryLabel(entry) + '</strong> <span class="hint">' +
     shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) +
     (entry.aircraft ? ' · ' + escapeText(entry.aircraft) + (entry.package ? ' · пакет v' + entry.package : '') : '') + '</span><p>' +
     (entry.point ? points[entry.point].id + ' · ' + points[entry.point].name + ' · ' : '') +
-    (entry.fuel == null ? '' : 'Остаток ' + kg(entry.fuel) + ' · ') + escapeText(entry.note) + '</p>' + comparison + '</li>';
+    (entry.fuel == null ? '' : 'Остаток ' + kg(entry.fuel) + ' · ') + escapeText(entry.note) + '</p>' + comparison +
+    technicalEntryPhoto(entry, leg, report) + '</li>';
   }).join('') + '</ol>';
 }
 
@@ -2926,7 +2953,8 @@ function airbornePane(model,index) {
   const manual = mayJournal ? '<form data-form="journal"' + (teamSession ? ' data-team-draft' : '') + ' class="ops-form"><div class="input-grid">' +
     choose('kind','Тип записи',journalKinds,'', view.role === 'radio' ? 'radio' : view.role === 'navigator' ? 'waypoint' : '') + utcInput('at','Дата и время UTC','',true) +
     choose('point','Точка маршрута',fixOptions,'Без привязки к точке') + kgInput('fuel','Измеренный остаток, кг','') +
-    '</div>' + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) + submit('Добавить запись') + formMessage + '</form>' : '';
+    '</div>' + technicalJournalFields() + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) +
+    technicalDictationControls() + submit('Добавить запись') + formMessage + '</form>' : '';
   const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' class="ops-form"><div class="input-grid">' +
     actualTimes.map(([key,label]) => utcInput(key,label + ' UTC',trip.actual[key])).join('') +
     actualNumbers.map(([key,label]) => kgInput(key,label,trip.actual[key])).join('') + '</div>' +
@@ -2939,7 +2967,7 @@ function airbornePane(model,index) {
   return plannerShortcut + demonstration + '<section class="ops-section"><h3>Запись экипажа</h3>' +
     (editable ? '<p class="hint">Время UTC. Для контроля топлива можно выбрать точку и внести измеренный остаток.</p>' : '') +
     (teamSession && !trip.closed && editable ? '<p class="hint">При потере связи добавленные записи остаются в очереди на этом устройстве.</p>' : '') +
-    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section>' +
+    manual + journalTable(trip, index) + (teamSession ? pendingJournalSection(index) : '') + '</section>' +
     technicalHandoverSection(model, false) + '<section class="ops-section"><h3>Фактическое выполнение</h3>' +
     (mayEditActual ? '<p class="hint">При переходе через полночь укажите следующую дату.' + (teamSession ? ' Для сохранения факта нужна связь.' : '') + '</p>' : '') +
     actual + '</section>';
@@ -3085,10 +3113,11 @@ document.addEventListener('submit',async event => {
   let files = [];
   let applied = false;
   try {
+    const photoData = kind === 'journal' && values.kind === 'tech' ? technicalDraftPhoto(form, values) : '';
     if (shared) {
       writing = true;
       form.querySelector('button[type=submit]').disabled = true;
-      await saveSharedJourneyForm(form, kind, index, values, trip);
+      await saveSharedJourneyForm(form, kind, index, values, trip, photoData);
       return;
     }
     if (kind === 'fuel-request') {
@@ -3105,7 +3134,7 @@ document.addEventListener('submit',async event => {
     if (kind === 'journal') {
       const row = readJournal(values,index);
       const source = row.kind === 'tech' ? { aircraft: basis.aircraft, package: basis.version } : {};
-      trip.entries.push({ ...row, author, enteredAt, id:localId(), ...source });
+      trip.entries.push({ ...row, author, enteredAt, id:localId(), ...source, ...(photoData ? { photoData } : {}) });
       if (planUsable(model,pack)) trip.basis ||= basis;
       applied = true;
     }
@@ -3178,7 +3207,7 @@ function reportHtml(model) {
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
       (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
-      '<h3>Журнал экипажа</h3>' + journalTable(trip) +
+      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
       '<h3>Опись приложений</h3>' + (originals ? '<ul>' + originals + '</ul>' : '<p>Вложений пока нет.</p>') +
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
@@ -3187,6 +3216,7 @@ function reportHtml(model) {
     '<title>' + reportTitle + '</title><style>body{max-width:950px;margin:22px auto;padding:0 12px;color:#172a39;font:15px/1.5 system-ui,sans-serif}' +
     'table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:left;vertical-align:top;border:1px solid #d3ddd9;padding:6px;overflow-wrap:anywhere}' +
     'caption{text-align:left;font-weight:bold}th{background:#e3f0e9}section{margin:26px 0}.hint{color:#4c6270}.timeline li{padding:5px 0}' +
+    '.technical-photo{margin:8px 0}.technical-photo img{max-width:100%;max-height:300px}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
     '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
     spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + (teamSession ? '' : dutyReport(dutySchedule(view.type))) + sections + '</body></html>';
@@ -3871,21 +3901,26 @@ function teamFormDrafts() {
   return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, revision: form.dataset.revision, inputs: new FormData(form),
+      journal: form.dataset.form === 'journal' ? form : null,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
   });
 }
 
 function restoreTeamFormDrafts(drafts) {
   for (const draft of drafts) {
-    const form = document.querySelector('[data-form="' + draft.kind + '"]');
+    let form = document.querySelector('[data-form="' + draft.kind + '"]');
     if (!form) continue;
+    if (draft.journal) {
+      form.replaceWith(draft.journal);
+      form = draft.journal;
+    }
     form.dataset.unsaved = '';
     if (draft.revision !== undefined && form.dataset.revision !== draft.revision) {
       form.dataset.revision = draft.revision;
       form.querySelector('[data-journey-action="refresh-data"]').hidden = false;
       badgeStatus(form, 'Другой участник обновил данные. Скопируйте нужные правки и откройте общую версию.');
     }
-    for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
+    if (!draft.journal) for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
     if (draft.focus) {
       const field = form.elements[draft.focus];
       field?.focus({ preventScroll: true });
@@ -4180,13 +4215,13 @@ async function flushTeamJournal(session) {
       const item = session.journalQueue.find(entry => !entry.error);
       if (!item) break;
       const response = await sendTeamOperation(item.operation, { quiet: true });
-      if (!response || response.body?.retryable || ![200, 409].includes(response.status)) break;
+      if (!response || response.body?.retryable || ![200, 400, 409, 413].includes(response.status)) break;
       if (response.status === 200) {
         session.journalQueue = session.journalQueue.filter(entry => entry.key !== item.key);
         try { await writeTeamRecord(item.key, null); } catch { /* The same event ID is safe to retry. */ }
         if (teamSession === session && view.phase === 'airborne') teamMessage('Запись появилась в общем бортжурнале.');
       } else {
-        item.error = response.body.error;
+        item.error = response.body?.error || 'Сервер отклонил запись. Она сохранена на устройстве.';
         try { await writeTeamRecord(item.key, item); } catch { /* Keep the rejected entry available in this tab. */ }
       }
       if (teamSession === session && ['airborne', 'review'].includes(view.phase)) updateTeamView();
@@ -4201,20 +4236,21 @@ function pendingJournalSection(leg) {
   if (!pending.length) return '';
   return '<h3>Записи на этом устройстве</h3><ol class="timeline">' + pending.map(item => {
     const { values } = item.operation;
-    return '<li><strong>' + journalKinds[values.kind] + ' · ' + shortUTC(values.at) + ' UTC</strong><p>' +
+    return '<li><strong>' + journalEntryLabel(values) + ' · ' + shortUTC(values.at) + ' UTC</strong><p>' +
       escapeText(item.error || 'Ожидает отправки') + '</p>' + (values.point ? '<p>Точка ' + escapeText(points[values.point]?.name) + '</p>' : '') +
       (values.fuel == null ? '' : '<p>Остаток ' + kg(values.fuel) + '</p>') +
-      (values.note ? '<p>' + escapeText(values.note) + '</p>' : '') + '</li>';
+      (values.note ? '<p>' + escapeText(values.note) + '</p>' : '') +
+      technicalEntryPhoto(item.operation, leg) + '</li>';
   }).join('') + '</ol>';
 }
 
-async function saveSharedJourneyForm(form, kind, leg, values, trip) {
+async function saveSharedJourneyForm(form, kind, leg, values, trip, photoData) {
   const session = teamSession;
   const isCurrent = () => teamSession === session && view.leg === leg;
   if (kind === 'journal') {
     const row = readJournal(values, leg);
     const source = row.kind === 'tech' ? { package: trip.basis?.version ?? details().pack.number } : {};
-    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row, ...source });
+    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row, ...source, ...(photoData ? { photoData } : {}) });
     if (isCurrent()) {
       const currentForm = document.querySelector('[data-form="journal"]');
       if (currentForm) delete currentForm.dataset.unsaved;
@@ -4239,6 +4275,241 @@ async function saveSharedJourneyForm(form, kind, leg, values, trip) {
   });
   if (!response) throw new Error('Сервер не подтвердил запись. Дождитесь восстановления связи.');
 }
+
+const technicalPhotoDrafts = new WeakMap();
+const sharedPhotoCache = new WeakMap();
+let photoObserver;
+let technicalDictation;
+
+function technicalJournalFields() {
+  return '<div class="technical-input" data-technical-fields hidden>' +
+    choose('category', 'Типовое замечание', technicalCategories, 'Выберите из списка') +
+    '<div class="input-grid"><label>Выбрать фото<input type="file" accept="image/*" data-technical-picker></label>' +
+    '<label>Снять фото<input type="file" accept="image/*" capture="environment" data-technical-picker></label></div>' +
+    '<div class="technical-preview" data-technical-preview hidden><img alt="Предпросмотр фото к записи">' +
+    '<button type="button" class="action" data-technical-remove>Убрать фото</button></div>' +
+    '<p class="hint" role="status" data-technical-photo-status hidden></p></div>';
+}
+
+function technicalDictationControls() {
+  return '<div data-technical-fields hidden><button type="button" class="action" data-technical-dictate>Диктовать</button>' +
+    '<p class="hint" role="status" data-technical-dictation-status hidden></p></div>';
+}
+
+function journalEntryLabel(entry) {
+  return escapeText(Object.hasOwn(technicalCategories, entry.category) ? technicalCategories[entry.category] : journalKinds[entry.kind]);
+}
+
+function technicalDraftPhoto(form, values) {
+  if (!Object.hasOwn(technicalCategories, values.category)) throw new Error('Выберите типовое замечание.');
+  if (technicalDictation?.form === form) throw new Error('Завершите диктовку и проверьте описание.');
+  const draft = technicalPhotoDrafts.get(form);
+  if (draft?.processing) throw new Error('Подождите подготовки фото.');
+  if (draft?.error) throw new Error('Выберите другое фото или уберите вложение.');
+  return draft?.data ?? '';
+}
+
+function readPhotoData(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Фото не удалось прочитать.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function prepareTechnicalPhoto(file) {
+  if (file.size > 30 * 1024 * 1024) throw new Error('Выберите исходное фото до 30 МБ.');
+  const source = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = source;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    const context = canvas.getContext('2d', { alpha: false });
+    for (const [dimension, quality] of [[1440, .8], [1120, .75], [800, .65]]) {
+      const ratio = Math.min(1, dimension / Math.max(img.naturalWidth, img.naturalHeight));
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * ratio));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * ratio));
+      context.fillStyle = '#fff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const jpeg = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
+      if (jpeg?.type === 'image/jpeg' && jpeg.size <= technicalPhotoLimit) return (await readPhotoData(jpeg)).split(',')[1];
+    }
+    throw new Error('Фото не удалось уменьшить. Выберите другой кадр.');
+  } finally { URL.revokeObjectURL(source); }
+}
+
+function renderTechnicalDraftPhoto(form) {
+  const draft = technicalPhotoDrafts.get(form);
+  const preview = form.querySelector('[data-technical-preview]');
+  preview.hidden = !draft || draft.processing;
+  const image = preview.querySelector('img');
+  image.hidden = !draft?.data;
+  if (draft?.data) image.src = 'data:image/jpeg;base64,' + draft.data;
+  else image.removeAttribute('src');
+  const status = form.querySelector('[data-technical-photo-status]');
+  status.textContent = draft?.processing ? 'Подготавливаем фото…' : draft?.error || '';
+  status.hidden = !status.textContent;
+}
+
+function technicalEntryPhoto(entry, leg, report = false) {
+  const image = '<img alt="Фото к техническому замечанию" ';
+  if (entry.photoData) return '<figure class="technical-photo">' + image + 'src="data:image/jpeg;base64,' + escapeText(entry.photoData) + '"></figure>';
+  if (!entry.photo) return '';
+  if (report || !teamSession) return '<p>Фото приложено в общем бортжурнале.</p>';
+  const path = '/v1/rooms/' + teamSession.id + '/photos/' + leg + '/' + encodeURIComponent(entry.id);
+  return '<figure class="technical-photo" data-technical-image="' + path + '">' + image + 'hidden>' +
+    '<p class="hint" data-photo-message>Фото приложено</p><button type="button" class="action" data-retry-technical-photo hidden>Загрузить фото</button></figure>';
+}
+
+async function fetchTechnicalPhoto(session, path) {
+  const response = await fetch(teamApi + path, { headers: { Authorization: 'Bearer ' + session.token },
+    credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  if (!response.ok || response.headers.get('Content-Type') !== 'image/jpeg') throw new Error('Фото недоступно.');
+  return readPhotoData(await response.blob());
+}
+
+async function loadTechnicalPhoto(figure) {
+  const session = teamSession;
+  const path = figure.dataset.technicalImage;
+  if (!session || !figure.isConnected || figure.dataset.loading || !path.startsWith('/v1/rooms/' + session.id + '/')) return;
+  figure.dataset.loading = 'true';
+  const message = figure.querySelector('[data-photo-message]');
+  const retry = figure.querySelector('[data-retry-technical-photo]');
+  retry.hidden = true;
+  let cache = sharedPhotoCache.get(session);
+  if (!cache) { cache = new Map(); sharedPhotoCache.set(session, cache); }
+  if (!cache.has(path)) {
+    if (cache.size >= 24) cache.delete(cache.keys().next().value);
+    cache.set(path, fetchTechnicalPhoto(session, path));
+  }
+  const pending = cache.get(path);
+  try {
+    const data = await pending;
+    if (teamSession !== session || !figure.isConnected) return;
+    const image = figure.querySelector('img');
+    image.src = data;
+    image.hidden = false;
+    message.hidden = true;
+  } catch {
+    if (cache.get(path) === pending) cache.delete(path);
+    message.textContent = 'Фото пока недоступно.';
+    retry.hidden = false;
+  } finally { delete figure.dataset.loading; }
+}
+
+function watchTechnicalPhotos() {
+  queueMicrotask(() => {
+    if (technicalDictation && !technicalDictation.form.isConnected) technicalDictation.recognition.abort();
+  });
+  photoObserver?.disconnect();
+  const figures = document.querySelectorAll('[data-technical-image]');
+  if (!figures.length) return;
+  if (!window.IntersectionObserver) {
+    figures.forEach(loadTechnicalPhoto);
+    return;
+  }
+  photoObserver ??= new IntersectionObserver(entries => entries.forEach(({ target, isIntersecting }) => {
+    if (!isIntersecting) return;
+    photoObserver.unobserve(target);
+    void loadTechnicalPhoto(target);
+  }), { rootMargin: '250px' });
+  figures.forEach(figure => photoObserver.observe(figure));
+}
+
+function dictationMessage(form, message) {
+  const status = form.querySelector('[data-technical-dictation-status]');
+  status.textContent = message;
+  status.hidden = !message;
+}
+
+function startTechnicalDictation(button) {
+  const form = button.form;
+  if (technicalDictation?.form === form) { technicalDictation.recognition.stop(); return; }
+  const field = form.elements.note;
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const fallback = () => {
+    field.focus();
+    dictationMessage(form, 'Для диктовки используйте микрофон экранной клавиатуры или введите текст.');
+  };
+  if (!SpeechRecognition) { fallback(); return; }
+  technicalDictation?.recognition.abort();
+  const recognition = new SpeechRecognition();
+  const session = { form, recognition };
+  form.dataset.unsaved = '';
+  technicalDictation = session;
+  recognition.lang = 'ru-RU';
+  recognition.interimResults = false;
+  recognition.onresult = event => {
+    if (technicalDictation !== session || !form.isConnected || form.elements.kind.value !== 'tech') return;
+    const text = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal)
+      .map(result => result[0].transcript.trim()).filter(Boolean).join(' ');
+    if (!text) return;
+    const room = field.maxLength - field.value.length;
+    const addition = (field.value && !/\s$/.test(field.value) ? ' ' : '') + text;
+    if (room > 0) {
+      field.value += addition.slice(0, room);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    dictationMessage(form, addition.length > room ? 'Достигнут предел описания. Проверьте текст.' : 'Проверьте и при необходимости исправьте текст.');
+  };
+  recognition.onerror = event => {
+    if (event.error !== 'aborted' && technicalDictation === session && form.isConnected) fallback();
+  };
+  recognition.onend = () => {
+    if (technicalDictation === session) technicalDictation = null;
+    button.textContent = 'Диктовать';
+    if (form.querySelector('[data-technical-dictation-status]').textContent === 'Слушаем…') {
+      dictationMessage(form, 'Текст не распознан. Повторите или используйте микрофон клавиатуры.');
+    }
+  };
+  try {
+    recognition.start();
+    button.textContent = 'Остановить диктовку';
+    dictationMessage(form, 'Слушаем…');
+  } catch {
+    technicalDictation = null;
+    fallback();
+  }
+}
+
+document.addEventListener('change', async event => {
+  const field = event.target;
+  const form = field.form;
+  if (form?.dataset.form !== 'journal') return;
+  if (field.name === 'kind') {
+    form.dataset.unsaved = '';
+    const isTechnical = field.value === 'tech';
+    form.querySelectorAll('[data-technical-fields]').forEach(panel => { panel.hidden = !isTechnical; });
+    if (!isTechnical && technicalDictation?.form === form) technicalDictation.recognition.abort();
+  }
+  if (!field.hasAttribute('data-technical-picker') || !field.files.length) return;
+  const [file] = field.files;
+  field.value = '';
+  const draft = { processing: true };
+  form.dataset.unsaved = '';
+  technicalPhotoDrafts.set(form, draft);
+  renderTechnicalDraftPhoto(form);
+  try { draft.data = await prepareTechnicalPhoto(file); }
+  catch { draft.error = 'Фото не удалось подготовить. Выберите другой снимок или уберите вложение.'; }
+  finally {
+    draft.processing = false;
+    if (technicalPhotoDrafts.get(form) === draft) renderTechnicalDraftPhoto(form);
+  }
+});
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.hasAttribute('data-technical-dictate')) startTechnicalDictation(button);
+  if (button.hasAttribute('data-technical-remove')) {
+    technicalPhotoDrafts.delete(button.form);
+    renderTechnicalDraftPhoto(button.form);
+  }
+  if (button.hasAttribute('data-retry-technical-photo')) void loadTechnicalPhoto(button.closest('[data-technical-image]'));
+});
 
 function technicalHandoverSection(model, incoming) {
   const leg = incoming ? view.leg - 1 : view.leg;
@@ -4273,7 +4544,9 @@ function technicalHandoverSection(model, incoming) {
     }
     return '<li><strong>' + escapeText(aircraft ?? 'Борт не указан в ранее созданной записи') + '</strong>' +
       '<p class="hint">Плечо ' + (leg + 1) + (entry.package ? ' · пакет v' + entry.package : '') + ' · ' +
-      'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p><p>' + escapeText(entry.note) + '</p>' +
+      'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p>' +
+      (entry.category ? '<p><strong>' + journalEntryLabel(entry) + '</strong></p>' : '') + '<p>' + escapeText(entry.note) + '</p>' +
+      technicalEntryPhoto(entry, leg) +
       '<p class="hint">Отметки приложения</p><ul class="handover-marks">' +
       marks.map(mark => '<li>' + mark + '</li>').join('') + '</ul>' + (controls ? '<div class="inline-actions">' + controls + '</div>' : '') + '</li>';
   };
@@ -4647,6 +4920,7 @@ function render() {
   byId('side').innerHTML = briefing ? (model.dispatch ? groundStatus(model) : deviceStatus(model)) + scenarios(model) : journeySidebar(model);
   showStorage();
   renderTeamStatus();
+  watchTechnicalPhotos();
 }
 
 const messages = {

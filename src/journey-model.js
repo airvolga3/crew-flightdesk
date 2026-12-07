@@ -11,6 +11,17 @@ const journalKinds = {
   fuel: 'Контроль топлива', waypoint: 'Прохождение точки', route: 'Маршрут и ОВД',
   weather: 'Погода', radio: 'Сообщение по связи', tech: 'Техническая запись', delay: 'Задержка', note: 'Другая запись',
 };
+const technicalCategories = {
+  'cargo-door': 'Грузолюк или грузовая дверь',
+  'cargo-restraint': 'Крепление груза или грузовая система',
+  'flight-deck': 'Приборы или индикация в кабине',
+  'radio-navigation': 'Связь или навигация',
+  'fluid-leak': 'Следы утечки жидкости',
+  'exterior-damage': 'Повреждение или следы удара',
+  'lighting': 'Наружное или кабинное освещение',
+  'other': 'Другое техническое замечание',
+};
+const technicalPhotoLimit = 320 * 1024;
 const archiveKinds = {
   fuel: 'Чек заправки', load: 'Загрузка и груз', flight: 'Полетный документ',
   handling: 'Наземное обслуживание', technical: 'Технический документ', other: 'Прочее',
@@ -158,7 +169,11 @@ function readJournal(values, leg) {
   if (values.kind === 'tech' && !note) throw new Error('Опишите техническое замечание.');
   if (values.kind === 'radio' && !note) throw new Error('Внесите адресата или отправителя, канал и содержание сообщения.');
   if (!note && !point && fuel === null) throw new Error('Добавьте точку, остаток топлива или запись экипажа.');
-  return { kind: values.kind, at, point, fuel, note };
+  const category = values.kind === 'tech' ? values.category : '';
+  if (category && (typeof category !== 'string' || !Object.hasOwn(technicalCategories, category))) {
+    throw new Error('Выберите типовое замечание из списка.');
+  }
+  return { kind: values.kind, at, point, fuel, note, ...(category ? { category } : {}) };
 }
 
 function cleanNote(value, limit) { return String(value ?? '').trim().slice(0,limit); }

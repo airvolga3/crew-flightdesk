@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { readFile } from 'node:fs/promises';
 import { createLocalServer } from '../sync/local.mjs';
 import { ofpKey, preparationItem } from '../sync/bundle.local.mjs';
 
@@ -217,7 +218,38 @@ try {
   assert.equal(preserved.briefing.versions[1].at(-1).aircraft, 'ДЕМО-32');
   assert.deepEqual(preserved.briefing.technical[0][techId], tracked);
   assert.deepEqual(preserved.journeys[0], completedTrip, 'technical routing does not reopen a handed-over leg');
-  console.log('PASS: independent HTTP clients, role access, private rooms, concurrent checklist writes, PF/PM on both legs, revised OFP confirmation, shared journal, acknowledged handover, the second-leg load change and aircraft-bound technical handover');
+  const photoRoom = (await fetchRoom('/v1/rooms', null, { type: 'b747' })).body;
+  const photoRoomPath = '/v1/rooms/' + photoRoom.id;
+  const photoOp = { ...techNote, values: { ...techNote.values, category: 'cargo-door' } };
+  const writePhoto = (role, data) => fetchRoom(photoRoomPath, photoRoom.invites[role], data);
+  assert.equal((await writePhoto('firstOfficer', { ...photoOp, values: { ...photoOp.values, category: 'unknown' } })).status, 409);
+  assert.equal((await writePhoto('firstOfficer', { ...photoOp, photoData: 'aGVsbG8=' })).status, 409);
+  const jpeg = await readFile(new URL('../src/winter-fleece.jpg', import.meta.url));
+  photoOp.photoData = jpeg.toString('base64');
+  assert.equal((await writePhoto('ground', photoOp)).status, 409);
+  assert.equal((await writePhoto('firstOfficer', { ...photoOp, values: { ...photoOp.values, kind: 'note' } })).status, 409);
+  const photoResult = await writePhoto('firstOfficer', photoOp);
+  assert.equal(photoResult.status, 200);
+  assert.equal((await writePhoto('firstOfficer', photoOp)).body.seq, photoResult.body.seq);
+  const currentPhoto = (await writePhoto('captain')).body.flight.journeys[0].entries[0];
+  assert.equal(currentPhoto.category, 'cargo-door');
+  assert.match(currentPhoto.photo, /^[a-f0-9]{64}$/);
+  assert.equal(currentPhoto.photoData, undefined);
+  assert.equal((await writePhoto('firstOfficer', { ...photoOp, photoData: undefined })).status, 409);
+  const otherJpeg = await readFile(new URL('../src/winter-b747.jpg', import.meta.url));
+  assert.equal((await writePhoto('firstOfficer', { ...photoOp, photoData: otherJpeg.toString('base64') })).status, 409);
+  const photoPath = photoRoomPath + '/photos/0/' + photoOp.id;
+  const getPhoto = token => fetch(root + photoPath, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+  assert.equal((await getPhoto()).status, 401);
+  assert.equal((await getPhoto(techRoom.invites.captain)).status, 403);
+  for (const role of ['ground', 'captain']) {
+    const response = await getPhoto(photoRoom.invites[role]);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'image/jpeg');
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), jpeg);
+  }
+  console.log('PASS: private rooms, flight coordination, both handovers, technical categories and room-authorized photo exchange');
 } finally {
   server.close();
 }
