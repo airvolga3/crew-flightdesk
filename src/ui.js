@@ -23,7 +23,7 @@ function renderNavigation() {
   const lock = teamSession ? ' disabled' : '';
   byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
-    '</select></label><label>Роль в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
+    '</select></label><label>Рабочее место в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
     '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
@@ -87,15 +87,16 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
-    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +
-    '<h3>Назначенный экипаж</h3><ul class="crew-roles">' + names(crew.flight) + '</ul>' + technicalCrew +
-    '</section>' + roleBriefing(model) +
+    '<h3>Лётный экипаж по заданию штаба</h3><p class="hint">Состав назначил ' + flightCrewAuthority + '.</p>' +
+    '<ul class="crew-roles">' + names(crew.flight) + '</ul>' + technicalCrew +
+    '<button type="button" class="action" data-doc="crew">Открыть состав по заданию</button></section>' +
+    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' + roleBriefing(model) +
     '<div class="load"><h3>Загрузка</h3>' + loadText +
     '<p class="hint">В сценарии есть груз с батареей. Уведомление командиру доступно в документах с отметкой о статусе.</p></div>' +
-    (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
+    (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">Штаб лётной службы назначает экипаж. ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
 }
 
 function docStatus(doc) {
@@ -105,7 +106,7 @@ function docStatus(doc) {
 function documentList(model) {
   const groups = [...new Set(model.pack.docs.map(doc => doc.group))];
   const items = groups.map(group => '<section class="document-group"><h3>' + group + '</h3><ul class="docs">' +
-    model.pack.docs.filter(doc => doc.group === group).map(doc =>
+    model.pack.docs.filter(doc => doc.group === group).map(presentedDocument).map(doc =>
       '<li><button type="button" class="doc" data-doc="' + doc.id + '"><span><strong>' + doc.title +
       '</strong><small>' + doc.owner + ' · v' + doc.version + ' · ' + doc.at + ' UTC</small></span>' +
       tag(docStatus(doc), doc.status === 'withdrawn' ? 'danger' : doc.status === 'issued' ? 'neutral' : 'warn') +
@@ -334,8 +335,9 @@ function exportedMap(legIndex) {
 
 function makeDownload(anchor, model, docs) {
   const { pack } = model;
-  const title = docs.length === 1 ? docs[0].title : 'Комплект документов плеча ' + (view.leg + 1);
-  const content = docs.map(doc => documentSection(doc, pack, view.leg)).join('');
+  const presented = docs.map(presentedDocument);
+  const title = presented.length === 1 ? presented[0].title : 'Комплект документов плеча ' + (view.leg + 1);
+  const content = presented.map(doc => documentSection(doc, pack, view.leg)).join('');
   const packageLabel = model.dispatch ? 'Снимок выпуска ЦУП.' : !model.device.online ?
     'Сохранённая копия без связи. Последняя синхронизация ' + model.receipt.checkedAt + ' UTC.' :
     model.old ? 'Предыдущая копия. На момент выгрузки ЦУП уже выпустил ' + ver(model.latest.number) + '.' :
@@ -355,7 +357,7 @@ function makeDownload(anchor, model, docs) {
 
 function renderDocument(id) {
   const model = details();
-  const doc = model.pack.docs.find(item => item.id === id);
+  const doc = presentedDocument(model.pack.docs.find(item => item.id === id));
   const note = doc.status === 'withdrawn' ? notice('Документ отозван', 'Ожидается документ для борта ' + model.pack.aircraft + '.', 'danger') :
     model.old ? notice('Предыдущая копия', 'Синхронизируйте пакет, чтобы открыть новую версию.', 'danger') :
     doc.status === 'review-needed' ? notice('Ожидается сверка полётного плана', 'В этой версии пакета нет результата сверки OFP с новой загрузочной ведомостью.') :

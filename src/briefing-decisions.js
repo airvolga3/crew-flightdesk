@@ -52,19 +52,19 @@ function confirmBriefingOfp(model, leg, actor, openKey, at, decisions = decision
 function pfPmSection(type, leg) {
   const assignment = decisionsFor(type)[leg].assignment;
   const card = (code, description, role) => '<div><dt>' + code + ' · ' + description + '</dt><dd>' +
-    (role ? memberName(type, role) : 'Ожидает назначения') + '</dd>' +
+    (role ? memberName(type, role) : 'Уточняется на брифинге') + '</dd>' +
     (role ? '<span>' + (role === 'captain' ? 'КВС' : 'Второй пилот') + '</span>' : '') + '</div>';
   const form = view.role === 'captain' ?
-    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>Кто выполняет роль PF<select name="pilot" required>' +
-    '<option value="">Выберите пилота</option>' +
+    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>Кто выполняет функции PF<select name="pilot" required>' +
+    '<option value="">Выберите из состава рейса</option>' +
     pilotRoles.map(role => '<option value="' + role + '"' + (assignment?.pf === role ? ' selected' : '') + '>' +
       memberLabel(type, role) + '</option>').join('') + '</select></label>' +
-    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
-  return '<section class="briefing-decision pf-pm-section"><h3>PF и PM на плече ' + (leg + 1) + '</h3>' +
+    '<p class="hint">Другой пилот из этой пары выполняет функции PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Записать распределение PF/PM</button></form>' : '';
+  return '<section class="briefing-decision pf-pm-section"><h3>Функции PF и PM на плече ' + (leg + 1) + '</h3>' +
     '<dl class="pf-pm-pair">' + card('PF', 'пилотирует', assignment?.pf) +
     card('PM', 'контролирует', assignment?.pm) + '</dl>' +
-    (assignment ? '<p class="hint">Назначено КВС · ' + shortUTC(assignment.at) + ' UTC</p>' :
-      '<p class="hint">Назначение появится после брифинга КВС.</p>') + form + '</section>';
+    (assignment ? '<p class="hint">Распределение записал КВС · ' + shortUTC(assignment.at) + ' UTC</p>' :
+      '<p class="hint">На брифинге экипаж распределяет функции PF и PM между пилотами из состава рейса.</p>') + form + '</section>';
 }
 
 function ofpConfirmationSection(model, leg, inDocument = false) {
@@ -100,7 +100,7 @@ function savePilotDuties(form) {
   if (!assignPilotDuties(view.type, view.leg, view.role, form.elements.pilot.value, new Date().toISOString())) return;
   renderContent(details());
   byId('assign-pilot-duties').querySelector('button').focus({ preventScroll: true });
-  byId('feedback').textContent = 'PF и PM назначены для этого плеча.';
+  byId('feedback').textContent = 'Распределение PF/PM для этого плеча записано.';
   void persistCrew();
 }
 

@@ -1261,6 +1261,14 @@ const meteo = {
   altC: { obs: '06:00', wind: '320° / 6 уз', visibility: '10 км и более', clouds: 'FEW 3 500 футов', temp: '-12 / -18 °C', qnh: 1022, metar: '180600Z 32006KT 9999 FEW035 M12/M18 Q1022', taf: '180500Z 1806/1818 32007KT 9999 FEW035', forecast: 'Ветер 320° 7 уз, видимость ≥10 км, FEW 3 500 футов.' },
 };
 
+const flightCrewAuthority = 'Штаб лётной службы';
+const crewRosterTitle = 'Состав экипажа и технической команды';
+
+// Keep the labels current when opening a previously saved demo package.
+function presentedDocument(doc) {
+  return doc.id === 'crew' ? { ...doc, title: crewRosterTitle, owner: flightCrewAuthority } : doc;
+}
+
 const docCatalog = [
   ['dispatch','Задание на рейс','Рейс','Полёт','ЦУП'],
   ['ofp','Эксплуатационный план полёта','OFP','Полёт','Планирование полётов',true],
@@ -1271,7 +1279,7 @@ const docCatalog = [
   ['airports','Справки по аэродромам и комплект карт','Аэродромы','Полёт','Аэронавигационное обеспечение'],
   ['fuel','Расчёт и заявка на заправку','Fuel order','Полёт','Планирование полётов',true],
   ['performance','Данные для расчёта взлёта и посадки','Performance','Полёт','Лётная служба',true,true],
-  ['crew','Назначение экипажа и технической команды','Экипаж','Борт и экипаж','Планирование экипажей'],
+  ['crew',crewRosterTitle,'Экипаж','Борт и экипаж',flightCrewAuthority],
   ['aircraft','Технический статус и журнал ВС','Tech Log','Борт и экипаж','Техническая служба',true],
   ['mel','Сводка ограничений и отложенных дефектов','MEL / CDL','Борт и экипаж','Техническая служба',true],
   ['onboard','Реестр бортовых документов и руководств','Документы ВС','Борт и экипаж','Лётная служба',true],
@@ -1431,8 +1439,8 @@ function documentBody(doc, pack, legIndex) {
     case 'crew': return table(['Группа','Должность в демо','Имя и фамилия','Код получателя'], [
       ...spec.flight.map(m => ['Лётный экипаж',m.label,memberName(pack.type, m.id),m.code]),
       ...spec.technical.map(m => ['Техническая команда',m.label,memberName(pack.type, m.id),m.code]),
-    ], 'Назначено на это плечо · ' + members(pack.type).length + ' получателей') +
-      textBlock('Имена, коды и должности в учебных профилях вымышлены. Состав на рабочий рейс определяется документами эксплуатанта и назначением по плечу.');
+    ], 'Состав на плечо ' + (legIndex + 1)) +
+      textBlock(flightCrewAuthority + ' назначает лётный экипаж. В этом сценарии показан готовый учебный состав с вымышленными именами.');
     case 'aircraft': return fields([['Борт',pack.aircraft],['Модификация',spec.type],['Запись о передаче смены','DEMO-TECH-' + (legIndex + 1)],['Пример записи','На техпосадке запланировано наземное сопровождение.'],['Подтверждение выпуска ВС','Демонстрационный журнал без записи о допуске к эксплуатации.']]);
     case 'mel': return fields([['Борт',pack.aircraft],['Сводка','Демонстрационная ведомость не содержит действующих отклонений.'],['Материалы','MEL, CDL и записи технического журнала в рабочем процессе проверяются на применимость к борту.'],['Решение','Эксплуатационное решение в этом документе отсутствует.']]);
     case 'onboard': return table(['Материал','Что показано'],[['Документы ВС','Учебный реестр: свидетельство о регистрации, лётная годность, радиостанция, страхование.'],['Лётная библиотека','Указатели на РЛЭ/AFM, QRH и РПП.'],['Редакции','Номера действующих редакций предоставляет оператор. Здесь показана структура реестра.']], 'Реестр материалов борта');
@@ -2235,19 +2243,19 @@ function confirmBriefingOfp(model, leg, actor, openKey, at, decisions = decision
 function pfPmSection(type, leg) {
   const assignment = decisionsFor(type)[leg].assignment;
   const card = (code, description, role) => '<div><dt>' + code + ' · ' + description + '</dt><dd>' +
-    (role ? memberName(type, role) : 'Ожидает назначения') + '</dd>' +
+    (role ? memberName(type, role) : 'Уточняется на брифинге') + '</dd>' +
     (role ? '<span>' + (role === 'captain' ? 'КВС' : 'Второй пилот') + '</span>' : '') + '</div>';
   const form = view.role === 'captain' ?
-    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>Кто выполняет роль PF<select name="pilot" required>' +
-    '<option value="">Выберите пилота</option>' +
+    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>Кто выполняет функции PF<select name="pilot" required>' +
+    '<option value="">Выберите из состава рейса</option>' +
     pilotRoles.map(role => '<option value="' + role + '"' + (assignment?.pf === role ? ' selected' : '') + '>' +
       memberLabel(type, role) + '</option>').join('') + '</select></label>' +
-    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
-  return '<section class="briefing-decision pf-pm-section"><h3>PF и PM на плече ' + (leg + 1) + '</h3>' +
+    '<p class="hint">Другой пилот из этой пары выполняет функции PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Записать распределение PF/PM</button></form>' : '';
+  return '<section class="briefing-decision pf-pm-section"><h3>Функции PF и PM на плече ' + (leg + 1) + '</h3>' +
     '<dl class="pf-pm-pair">' + card('PF', 'пилотирует', assignment?.pf) +
     card('PM', 'контролирует', assignment?.pm) + '</dl>' +
-    (assignment ? '<p class="hint">Назначено КВС · ' + shortUTC(assignment.at) + ' UTC</p>' :
-      '<p class="hint">Назначение появится после брифинга КВС.</p>') + form + '</section>';
+    (assignment ? '<p class="hint">Распределение записал КВС · ' + shortUTC(assignment.at) + ' UTC</p>' :
+      '<p class="hint">На брифинге экипаж распределяет функции PF и PM между пилотами из состава рейса.</p>') + form + '</section>';
 }
 
 function ofpConfirmationSection(model, leg, inDocument = false) {
@@ -2283,7 +2291,7 @@ function savePilotDuties(form) {
   if (!assignPilotDuties(view.type, view.leg, view.role, form.elements.pilot.value, new Date().toISOString())) return;
   renderContent(details());
   byId('assign-pilot-duties').querySelector('button').focus({ preventScroll: true });
-  byId('feedback').textContent = 'PF и PM назначены для этого плеча.';
+  byId('feedback').textContent = 'Распределение PF/PM для этого плеча записано.';
   void persistCrew();
 }
 
@@ -2310,7 +2318,7 @@ const preparationChecks = Object.fromEntries(Object.keys(fleet).map(type => [typ
 const checksFor = type => sharedFlight?.type === type ? sharedFlight.checks : preparationChecks[type];
 
 const preparationTasks = {
-  package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и назначение экипажа.', ['dispatch', 'crew']],
+  package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и состав экипажа по заданию штаба.', ['dispatch', 'crew']],
   pfDeparture: ['PF · Подготовить брифинг вылета', 'Сформулируйте план вылета по OFP и материалам аэродрома.', ['ofp', 'airports']],
   pfRoute: ['PF · Обсудить план маршрута и запасной', 'Выделите точки, условия и ограничения, которые обсудите с PM.', ['route', 'weather', 'notam']],
   pmCrosscheck: ['PM · Перекрёстно сверить план ОВД и OFP', 'Сопоставьте идентификатор рейса, маршруты и запасной перед брифингом.', ['fpl', 'ofp']],
@@ -2409,7 +2417,7 @@ function preparationChecklist(model, leg, teamOpen = false) {
     '<h3 id="prep-heading">Чек-лист подготовки</h3><a href="#fuel-request-heading">К топливной заявке</a></div>' +
     '<p class="hint">Учебная сверка по пакету ' + ver(pack.number) + '. Штатные процедуры выполняются по документации эксплуатанта.</p>' +
     (pilotRoles.includes(view.role) && !duty ?
-      '<p class="hint">После назначения PF и PM на брифинге откроются пункты по вашей задаче на этом плече.</p>' : '') +
+      '<p class="hint">После записи распределения PF и PM на брифинге откроются пункты по вашей задаче на этом плече.</p>' : '') +
     (tasks.length ? '<div class="duty-progress"><div><strong>' + memberLabel(pack.type, view.role) + (duty ? ' · ' + duty : '') +
     '</strong><span>' +
     done + ' из ' + tasks.length + '</span></div><progress value="' + done + '" max="' + tasks.length +
@@ -3853,7 +3861,7 @@ function renderNavigation() {
   const lock = teamSession ? ' disabled' : '';
   byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
-    '</select></label><label>Роль в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
+    '</select></label><label>Рабочее место в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
     '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
@@ -3917,15 +3925,16 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
-    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +
-    '<h3>Назначенный экипаж</h3><ul class="crew-roles">' + names(crew.flight) + '</ul>' + technicalCrew +
-    '</section>' + roleBriefing(model) +
+    '<h3>Лётный экипаж по заданию штаба</h3><p class="hint">Состав назначил ' + flightCrewAuthority + '.</p>' +
+    '<ul class="crew-roles">' + names(crew.flight) + '</ul>' + technicalCrew +
+    '<button type="button" class="action" data-doc="crew">Открыть состав по заданию</button></section>' +
+    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' + roleBriefing(model) +
     '<div class="load"><h3>Загрузка</h3>' + loadText +
     '<p class="hint">В сценарии есть груз с батареей. Уведомление командиру доступно в документах с отметкой о статусе.</p></div>' +
-    (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
+    (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">Штаб лётной службы назначает экипаж. ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
 }
 
 function docStatus(doc) {
@@ -3935,7 +3944,7 @@ function docStatus(doc) {
 function documentList(model) {
   const groups = [...new Set(model.pack.docs.map(doc => doc.group))];
   const items = groups.map(group => '<section class="document-group"><h3>' + group + '</h3><ul class="docs">' +
-    model.pack.docs.filter(doc => doc.group === group).map(doc =>
+    model.pack.docs.filter(doc => doc.group === group).map(presentedDocument).map(doc =>
       '<li><button type="button" class="doc" data-doc="' + doc.id + '"><span><strong>' + doc.title +
       '</strong><small>' + doc.owner + ' · v' + doc.version + ' · ' + doc.at + ' UTC</small></span>' +
       tag(docStatus(doc), doc.status === 'withdrawn' ? 'danger' : doc.status === 'issued' ? 'neutral' : 'warn') +
@@ -4164,8 +4173,9 @@ function exportedMap(legIndex) {
 
 function makeDownload(anchor, model, docs) {
   const { pack } = model;
-  const title = docs.length === 1 ? docs[0].title : 'Комплект документов плеча ' + (view.leg + 1);
-  const content = docs.map(doc => documentSection(doc, pack, view.leg)).join('');
+  const presented = docs.map(presentedDocument);
+  const title = presented.length === 1 ? presented[0].title : 'Комплект документов плеча ' + (view.leg + 1);
+  const content = presented.map(doc => documentSection(doc, pack, view.leg)).join('');
   const packageLabel = model.dispatch ? 'Снимок выпуска ЦУП.' : !model.device.online ?
     'Сохранённая копия без связи. Последняя синхронизация ' + model.receipt.checkedAt + ' UTC.' :
     model.old ? 'Предыдущая копия. На момент выгрузки ЦУП уже выпустил ' + ver(model.latest.number) + '.' :
@@ -4185,7 +4195,7 @@ function makeDownload(anchor, model, docs) {
 
 function renderDocument(id) {
   const model = details();
-  const doc = model.pack.docs.find(item => item.id === id);
+  const doc = presentedDocument(model.pack.docs.find(item => item.id === id));
   const note = doc.status === 'withdrawn' ? notice('Документ отозван', 'Ожидается документ для борта ' + model.pack.aircraft + '.', 'danger') :
     model.old ? notice('Предыдущая копия', 'Синхронизируйте пакет, чтобы открыть новую версию.', 'danger') :
     doc.status === 'review-needed' ? notice('Ожидается сверка полётного плана', 'В этой версии пакета нет результата сверки OFP с новой загрузочной ведомостью.') :

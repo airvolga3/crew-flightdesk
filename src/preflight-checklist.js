@@ -2,7 +2,7 @@ const preparationChecks = Object.fromEntries(Object.keys(fleet).map(type => [typ
 const checksFor = type => sharedFlight?.type === type ? sharedFlight.checks : preparationChecks[type];
 
 const preparationTasks = {
-  package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и назначение экипажа.', ['dispatch', 'crew']],
+  package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и состав экипажа по заданию штаба.', ['dispatch', 'crew']],
   pfDeparture: ['PF · Подготовить брифинг вылета', 'Сформулируйте план вылета по OFP и материалам аэродрома.', ['ofp', 'airports']],
   pfRoute: ['PF · Обсудить план маршрута и запасной', 'Выделите точки, условия и ограничения, которые обсудите с PM.', ['route', 'weather', 'notam']],
   pmCrosscheck: ['PM · Перекрёстно сверить план ОВД и OFP', 'Сопоставьте идентификатор рейса, маршруты и запасной перед брифингом.', ['fpl', 'ofp']],
@@ -101,7 +101,7 @@ function preparationChecklist(model, leg, teamOpen = false) {
     '<h3 id="prep-heading">Чек-лист подготовки</h3><a href="#fuel-request-heading">К топливной заявке</a></div>' +
     '<p class="hint">Учебная сверка по пакету ' + ver(pack.number) + '. Штатные процедуры выполняются по документации эксплуатанта.</p>' +
     (pilotRoles.includes(view.role) && !duty ?
-      '<p class="hint">После назначения PF и PM на брифинге откроются пункты по вашей задаче на этом плече.</p>' : '') +
+      '<p class="hint">После записи распределения PF и PM на брифинге откроются пункты по вашей задаче на этом плече.</p>' : '') +
     (tasks.length ? '<div class="duty-progress"><div><strong>' + memberLabel(pack.type, view.role) + (duty ? ' · ' + duty : '') +
     '</strong><span>' +
     done + ' из ' + tasks.length + '</span></div><progress value="' + done + '" max="' + tasks.length +
