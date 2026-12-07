@@ -1,0 +1,115 @@
+const legs = [
+  { origin: 'Северный', destination: 'Степной', from: 'А', to: 'Б', depart: '08:40', arrive: '12:10', purpose: 'Техническая посадка', release: '06:20' },
+  { origin: 'Степной', destination: 'Восточный', from: 'Б', to: 'В', depart: '13:25', arrive: '16:05', purpose: 'Выгрузка в пункте назначения', release: '06:24' },
+];
+const originalAircraft = 'ДЕМО-01';
+const replacementAircraft = 'ДЕМО-02';
+
+function initialLoad(index) {
+  return { revision: 1, mass: 22400, source: 'Служба загрузки', confirmedAt: index === 0 ? '06:19' : null };
+}
+
+function createState(type = 'il76') {
+  const versions = legs.map((leg, index) => [{
+    number: 1, at: leg.release, aircraft: originalAircraft, type, load: initialLoad(index), cargoMass: 22400,
+    docs: documents(index, leg.release), reason: 'Исходный пакет опубликован',
+    detail: 'ЦУП опубликовал учебный комплект для этого плеча.', loadChange: false,
+  }]);
+  const newDevice = () => ({
+    online: true,
+    legs: versions.map(history => ({
+      snapshot: structuredClone(history[0]), checkedAt: '06:28', receivedAt: '06:28', reviewed: 0, reviewedAt: null,
+    })),
+  });
+  const devices = Object.fromEntries(members(type).map(member => [member.id, newDevice()]));
+  return { versions, devices, minute: 28 };
+}
+
+function current(state, index) { return state.versions[index].at(-1); }
+function cached(state, context) { return state.devices[context.role].legs[context.leg].snapshot; }
+function canConfirmLoad(pack) {
+  return Boolean(pack.load && !pack.load.confirmedAt && pack.docs.some(doc => doc.id === 'lir' && doc.status === 'issued'));
+}
+
+function nextTime(state) {
+  state.minute += 2;
+  const hour = String(6 + Math.floor(state.minute / 60)).padStart(2, '0');
+  return hour + ':' + String(state.minute % 60).padStart(2, '0');
+}
+
+function apply(state, action, context) {
+  const { leg, role } = context;
+  const latest = current(state, leg);
+  if (role === 'ground') {
+    if (action === 'replace-aircraft' && latest.aircraft === originalAircraft) {
+      const time = nextTime(state);
+      state.versions.forEach((history, index) => {
+        const previous = current(state, index);
+        const docs = previous.docs.map(doc => {
+          return doc.bound ? { ...doc, status: 'withdrawn', at: time } : { ...doc };
+        });
+        history.push({
+          ...previous, number: previous.number + 1, at: time, aircraft: replacementAircraft, load: null, docs,
+          reason: 'Замена борта на обоих плечах',
+          detail: 'Борт ДЕМО-01 заменён на ДЕМО-02. Документы, выпущенные для прежнего борта, отозваны.',
+          loadChange: false,
+        });
+      });
+      return true;
+    }
+    if (action === 'load-revision' && !latest.loadChange) {
+      const time = nextTime(state);
+      const oldSheet = latest.docs.find(doc => doc.id === 'loadsheet');
+      const revision = oldSheet.version + 1;
+      const load = { revision, mass: 21500, source: 'Служба загрузки', confirmedAt: null };
+      const docs = latest.docs.map(doc => {
+        if (doc.id === 'ofp' && doc.status === 'issued') return { ...doc, status: 'review-needed' };
+        if (doc.id === 'loadcheck' && doc.status !== 'withdrawn') {
+          return { ...doc, version: doc.version + 1, at: time, status: 'pending' };
+        }
+        if (doc.id === 'loadsheet' || (['lir', 'manifest', 'awb'].includes(doc.id) && doc.status === 'issued')) {
+          return { ...doc, version: doc.version + 1, at: time, status: 'issued' };
+        }
+        return { ...doc };
+      });
+      const detail = latest.load ? 'Плановая масса груза изменена с 22 400 до 21 500 кг.' :
+        'Ведомость для борта ' + latest.aircraft + ' выпущена с плановой массой груза 21 500 кг.';
+      state.versions[leg].push({
+        ...latest, number: latest.number + 1, at: time, load, cargoMass: load.mass, docs, loadChange: true,
+        reason: 'Выпущена новая загрузочная ведомость',
+        detail,
+      });
+      return true;
+    }
+    if (action === 'confirm-load' && canConfirmLoad(latest)) {
+      latest.load.confirmedAt = nextTime(state);
+      latest.docs = latest.docs.map(doc => doc.id === 'loadcheck' ? {
+        ...doc, version: doc.version + 1, at: latest.load.confirmedAt, status: 'issued',
+      } : doc);
+      return true;
+    }
+    return false;
+  }
+
+  const device = state.devices[role];
+  if (!device) return false;
+  const receipt = device.legs[leg];
+  if (action === 'offline' || action === 'online') {
+    device.online = action === 'online';
+    return true;
+  }
+  if (!device.online) return false;
+  if (action === 'sync') {
+    const time = nextTime(state);
+    if (receipt.snapshot.number !== latest.number) receipt.receivedAt = time;
+    receipt.snapshot = structuredClone(latest);
+    receipt.checkedAt = time;
+    return true;
+  }
+  if (action === 'review' && receipt.snapshot.number === latest.number && receipt.reviewed !== latest.number) {
+    receipt.reviewed = latest.number;
+    receipt.reviewedAt = nextTime(state);
+    return true;
+  }
+  return false;
+}

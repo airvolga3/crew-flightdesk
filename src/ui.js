@@ -1,0 +1,408 @@
+const view = { type: 'il76', leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
+const sessions = new Map([[view.type, createState(view.type)]]);
+let state = sessions.get(view.type);
+const tabs = { overview: 'Сводка', route: 'Маршрут', planner: 'Планировщик', weather: 'Погода', documents: 'Документы', changes: 'Изменения' };
+const byId = id => document.getElementById(id);
+const ver = number => 'v' + number;
+const mass = value => new Intl.NumberFormat('ru-RU').format(value) + ' кг';
+const appearanceKey = 'demo707-appearance-season';
+const appearanceColors = { day: '#ecf1ea', night: '#0e1e1a', winter: '#f0e9db' };
+const button = (action, label, options = {}) =>
+  '<button type="button" class="action' + (options.primary ? ' primary' : '') + '" data-action="' + action + '"' +
+  (options.disabled ? ' disabled' : '') + '>' + label + '</button>';
+const tag = (text, tone = '') => '<span class="tag ' + tone + '">' + text + '</span>';
+const notice = (title, body, tone = '') => '<div class="notice ' + tone + '"><strong>' + title + '</strong><p>' + body + '</p></div>';
+
+function details() {
+  const dispatch = view.role === 'ground';
+  const latest = current(state, view.leg);
+  const device = state.devices[view.role];
+  const receipt = device?.legs[view.leg];
+  const pack = dispatch ? latest : receipt.snapshot;
+  return {
+    dispatch, device, receipt, pack, latest,
+    old: !dispatch && device.online && pack.number !== latest.number,
+    loadUpdate: !dispatch && device.online && pack.number === latest.number && pack.load?.confirmedAt !== latest.load?.confirmedAt,
+  };
+}
+
+function renderNavigation() {
+  const spec = fleet[view.type];
+  const option = (id, label, active) => '<option value="' + id + '"' + (active === id ? ' selected' : '') + '>' + label + '</option>';
+  const roleOptions = list => list.map(member => option(member.id, member.label + ' · ' + member.code, view.role)).join('');
+  byId('roles').innerHTML = '<label>Тип ВС<select id="choose-type">' +
+    Object.entries(fleet).map(([id, entry]) => option(id, entry.type, view.type)).join('') +
+    '</select></label><label>Открыть от имени<select id="choose-role"><optgroup label="Лётный экипаж">' +
+    roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
+      '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
+    '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
+  byId('legs').innerHTML = legs.map((leg, index) =>
+    '<button type="button" class="leg" data-leg="' + index + '" aria-pressed="' + (view.leg === index) + '">' +
+    '<span class="leg-head">Плечо ' + (index + 1) + ' из 2</span>' +
+    '<span class="leg-name">' + leg.origin + ' → ' + leg.destination + '</span>' +
+    '<span class="leg-time">' + leg.depart + ' — ' + leg.arrive + ' UTC</span></button>'
+  ).join('');
+  byId('tabs').innerHTML = Object.entries(tabs).map(([id, label]) =>
+    '<button type="button" data-tab="' + id + '" aria-pressed="' + (view.tab === id) + '">' + label +
+    (id === 'documents' ? ' · ' + docCatalog.length : '') + '</button>'
+  ).join('');
+  byId('phases').innerHTML = Object.entries(phases).map(([id,label]) =>
+    '<button type="button" data-phase="' + id + '" aria-pressed="' + (view.phase === id) + '">' + label + '</button>'
+  ).join('');
+}
+
+function packageNotice(model) {
+  if (model.dispatch) return '';
+  if (!model.device.online) {
+    return notice('Нет связи · открыта сохранённая копия ' + ver(model.pack.number),
+      'Последняя синхронизация ' + model.receipt.checkedAt + ' UTC. Актуальность пакета и статусов сейчас неизвестна.');
+  }
+  if (model.old) {
+    return notice('На устройстве осталась предыдущая версия',
+      'Сохранена ' + ver(model.pack.number) + '. ЦУП опубликовал ' + ver(model.latest.number) + '. Синхронизируйте пакет этого плеча.', 'danger');
+  }
+  if (model.loadUpdate) {
+    return notice('Изменился статус фактической загрузки',
+      'Синхронизируйте пакет, чтобы получить последнюю запись службы загрузки.');
+  }
+  return '';
+}
+
+function overview({ pack, dispatch }) {
+  const leg = legs[view.leg];
+  const waiting = pack.docs.filter(doc => doc.status === 'withdrawn');
+  const review = pack.number > 1 ? notice(pack.reason, pack.detail, 'info') : '';
+  const pending = waiting.length ? notice('Ожидаются документы для нового борта',
+    waiting.map(doc => doc.title).join(', ') + '.', 'danger') : '';
+  const planCheck = pack.docs.some(doc => doc.status === 'review-needed') ?
+    notice('Ожидается сверка полётного плана', 'После изменения загрузки диспетчер проверяет применимость выпущенного OFP.') : '';
+  const crew = fleet[pack.type];
+  const crewText = crew.flight.length + ' в лётном' + (crew.technical.length ? ' · ' + crew.technical.length + ' в техническом' : '');
+  const load = pack.load;
+  const loadText = load ? '<p>Загрузочная ведомость <strong>' + ver(load.revision) +
+    '</strong> · плановая масса груза <strong class="numeric">' + mass(load.mass) + '</strong></p>' +
+    (load.confirmedAt ? '<p class="hint">Факт загрузки зафиксировала служба загрузки в <strong class="numeric">' + load.confirmedAt +
+      ' UTC</strong> по ведомости ' + ver(load.revision) + '.</p>' : '<p class="hint">Ожидается подтверждение фактической загрузки от службы загрузки.</p>') :
+    '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
+  return review + pending + planCheck +
+    '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
+    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-doc="ofp">Открыть OFP</button></div>' +
+    '<dl class="facts"><div><dt>Борт в пакете</dt><dd>' + pack.aircraft + '<br>' + crew.type +
+    '</dd></div><div><dt>Экипаж этого плеча</dt><dd>' + crewText + '</dd></div><div><dt>Задача станции</dt><dd>' +
+    leg.purpose + '</dd></div></dl><div class="load"><h3>Загрузка</h3>' + loadText +
+    '<p class="hint">В сценарии есть груз с батареей. Уведомление командиру доступно в документах с отметкой о статусе.</p></div>' +
+    (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
+}
+
+function docStatus(doc) {
+  return { withdrawn: 'Отозван', 'review-needed': 'Ожидает сверки', pending: 'Ожидается', issued: 'Демо выпущен' }[doc.status];
+}
+
+function documentList(model) {
+  const groups = [...new Set(model.pack.docs.map(doc => doc.group))];
+  const items = groups.map(group => '<section class="document-group"><h3>' + group + '</h3><ul class="docs">' +
+    model.pack.docs.filter(doc => doc.group === group).map(doc =>
+      '<li><button type="button" class="doc" data-doc="' + doc.id + '"><span><strong>' + doc.title +
+      '</strong><small>' + doc.owner + ' · v' + doc.version + ' · ' + doc.at + ' UTC</small></span>' +
+      tag(docStatus(doc), doc.status === 'withdrawn' ? 'danger' : doc.status === 'issued' ? 'neutral' : 'warn') +
+      '</button></li>').join('') + '</ul></section>');
+  return '<a class="action download package-download" id="download-package" download>Скачать весь комплект плеча</a>' + items.join('');
+}
+
+function mapSection() {
+  const indices = view.mapScope === 'leg' ? [view.leg] : routes.map((_,index) => index);
+  const keys = [...new Set(indices.flatMap(index => routes[index].fixes))];
+  const alternates = indices.map(index => {
+    const key = routes[index].alternate;
+    return '<button class="action alternate-card" type="button" data-point="' + key +
+      '" aria-pressed="' + (view.point === key) + '"><span class="alt-symbol" aria-hidden="true"></span><span>' +
+      routePointText(key) + '<small>Плечо ' + (index + 1) + ' · пункт назначения ' + legs[index].destination + '</small></span></button>';
+  }).join('');
+  return '<div class="map-view"><div class="map-controls" role="group" aria-label="Область карты">' +
+    '<button type="button" class="action" data-scope="leg" aria-pressed="' + (view.mapScope === 'leg') + '">Это плечо</button>' +
+    '<button type="button" class="action" data-scope="all" aria-pressed="' + (view.mapScope === 'all') + '">Весь рейс</button>' +
+    '<button type="button" class="action primary" data-tab="planner">Сравнить маршруты</button></div>' +
+    '<div class="planner-chart-top"><span class="hint">Перемещайте и масштабируйте карту · нажмите точку</span>' +
+    mapZoomButtons('flight-map') + '</div>' +
+    '<canvas id="flight-map" class="interactive-map" tabindex="0" aria-label="Карта маршрута. Стрелки перемещают, плюс и минус меняют масштаб. Точки также доступны списком."></canvas>' +
+    '<p class="hint map-selected" role="status">' + (view.point ? routePointText(view.point) : '') + '</p>' +
+    '<div class="map-legend"><span><i class="legend-line"></i>Выбранное плечо</span>' +
+    '<span><i class="legend-line alt"></i>Маршрут на запасной</span><span>Географическая основа Natural Earth</span></div>' +
+    '<section class="alternates-panel" aria-label="Запасные аэродромы"><h3>Запасные аэродромы</h3>' +
+    '<div class="alternate-list">' + alternates + '</div></section>' +
+    '<div class="fix-list">' + keys.map(key => '<button class="action" type="button" data-point="' + key +
+      '" aria-pressed="' + (view.point === key) + '">' + routePointText(key) + '</button>').join('') + '</div></div>' +
+    '<p class="hint">Точки и аэродромы вымышлены. Карта для учебного разбора маршрута.</p>';
+}
+
+function renderMap() {
+  const canvas = byId('flight-map');
+  if (!canvas) return;
+  const camera = mapCamera('issued-' + view.leg + '-' + view.mapScope);
+  const draw = () => {
+    const width = Math.max(220, Math.round(canvas.clientWidth));
+    const height = width < 500 ? 240 : 320;
+    canvas.style.height = height + 'px';
+    return routeMapCanvas(canvas, view.leg, view.mapScope, view.point, width, height,
+      window.devicePixelRatio || 1, document.documentElement.dataset.viewTheme, false, { camera });
+  };
+  bindRouteMap(canvas, camera, draw, (x, y, scene) => {
+    const marker = chartPicked(scene, x, y);
+    if (!marker) return;
+    view.point = marker.key;
+    document.querySelectorAll('button[data-point]').forEach(button => {
+      button.setAttribute('aria-pressed', String(button.dataset.point === marker.key));
+    });
+    document.querySelector('.map-selected').innerHTML = routePointText(marker.key);
+    draw();
+  });
+  draw();
+}
+
+function renderHeroMap() {
+  const chart = byId('hero-map');
+  const host = chart.parentElement;
+  if (!host.clientWidth || !host.clientHeight) return;
+  const mode = document.documentElement.dataset.viewTheme === 'winter' ? 'winterCover' : 'night';
+  routeMapCanvas(chart,view.leg,'all',null,host.clientWidth,host.clientHeight,window.devicePixelRatio || 1,mode,true);
+}
+
+function renderMaps() {
+  renderHeroMap();
+  renderMap();
+  renderPlannerMap();
+}
+
+function setAppearance(theme) {
+  if (!Object.hasOwn(appearanceColors,theme)) return;
+  document.documentElement.dataset.viewTheme = theme;
+  document.querySelectorAll('[data-appearance]').forEach(button => {
+    button.setAttribute('aria-pressed',String(button.dataset.appearance === theme));
+  });
+  document.querySelector('meta[name="theme-color"]').content = appearanceColors[theme];
+  try { localStorage.setItem(appearanceKey,theme); } catch { /* The theme remains available in this session. */ }
+  renderMaps();
+}
+
+function changeLog(model) {
+  const history = state.versions[view.leg].filter(version => version.number <= model.pack.number).slice().reverse();
+  return '<ol class="timeline">' + history.map(version =>
+    '<li><strong>' + version.reason + '</strong><p class="hint"><time>' + version.at + ' UTC</time> · ЦУП · пакет ' +
+    ver(version.number) + '</p><p>' + version.detail + '</p></li>'
+  ).join('') + '</ol>';
+}
+
+function renderContent(model) {
+  const leg = legs[view.leg];
+  const heading = view.tab === 'overview' ? 'Плечо ' + (view.leg + 1) + '. ' + leg.origin + ' → ' + leg.destination : tabs[view.tab];
+  const old = model.old || (!model.dispatch && !model.device.online);
+  const body = { overview, route: mapSection, planner: plannerSection, weather: () => weatherReport(view.leg), documents: documentList, changes: changeLog };
+  byId('content').innerHTML = '<div class="content-heading"><div><h2>' + heading + '</h2><p class="hint">Пакет выпустил ЦУП в ' +
+    model.pack.at + ' UTC</p></div>' + tag('Пакет ' + ver(model.pack.number), old ? 'warn' : 'neutral') + '</div>' +
+    packageNotice(model) + body[view.tab](model);
+  renderMap();
+  renderPlannerMap();
+  const packLink = byId('download-package');
+  if (packLink) makeDownload(packLink, model, model.pack.docs);
+}
+
+function groundStatus(model) {
+  function memberRow(member) {
+    const device = state.devices[member.id];
+    const item = device.legs[view.leg];
+    const received = item.snapshot.number;
+    return '<div class="ground-row"><strong>' + member.label + ' · ' + member.code + '</strong><p class="hint">Получена ' + ver(received) +
+      ' в ' + item.receivedAt + ' UTC' + (received < model.pack.number ? ' · новая версия не скачана' : '') +
+      '</p><p class="hint">' + (item.reviewed ? 'Ознакомился с ' + ver(item.reviewed) + ' в ' + item.reviewedAt + ' UTC' :
+        'Ознакомление ещё не зафиксировано') + '</p></div>';
+  }
+  const crew = fleet[view.type];
+  return '<section class="side-panel"><h2>Пакет у экипажа</h2><p class="hint">У каждого назначенного участника свой пакет и статус.</p>' +
+    '<div class="roster"><div class="roster-group"><h3>Лётный экипаж · ' + crew.flight.length + '</h3>' +
+    crew.flight.map(memberRow).join('') + '</div>' + (crew.technical.length ?
+    '<details class="roster-group"><summary>Техническая команда · ' + crew.technical.length + '</summary>' +
+    crew.technical.map(memberRow).join('') + '</details>' : '') + '</div></section>';
+}
+
+function deviceStatus(model) {
+  const { device, receipt, pack, old } = model;
+  const reviewed = receipt.reviewed === pack.number;
+  const change = device.online ? 'offline' : 'online';
+  const status = device.online ? 'Связь включена' : 'Нет связи';
+  const actions = button('sync', 'Синхронизировать это плечо', { primary: old || model.loadUpdate, disabled: !device.online }) +
+    button('review', 'Ознакомился с пакетом ' + ver(pack.number), { primary: device.online && !old && !model.loadUpdate && !reviewed, disabled: !device.online || old || reviewed }) +
+    button(change, device.online ? 'Имитировать потерю связи' : 'Восстановить связь');
+  return '<section class="side-panel"><h2>Устройство · ' + memberLabel(view.type, view.role) + '</h2><p class="hint">' +
+    status + '</p><dl class="side-data"><div><dt>Версия на устройстве</dt><dd>' + ver(pack.number) +
+    '</dd></div><div><dt>Синхронизация</dt><dd>' + receipt.checkedAt + ' UTC</dd></div>' +
+    '<div><dt>Ознакомление</dt><dd>' + (receipt.reviewed ? ver(receipt.reviewed) + ' · ' + receipt.reviewedAt + ' UTC' : 'Ожидается') +
+    '</dd></div></dl><div class="actions">' + actions +
+    '<p class="hint">Ознакомление фиксирует просмотр версии пакета. Для выпуска рейса действуют отдельные процедуры.</p></div></section>';
+}
+
+function scenarios(model) {
+  const controls = model.dispatch ?
+    button('replace-aircraft', 'Заменить борт на обоих плечах', { disabled: model.pack.aircraft === replacementAircraft }) +
+    button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
+    button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) }) :
+    button('show-ground', 'Перейти в ЦУП');
+  return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
+    (model.dispatch ? 'ЦУП и служба загрузки действуют здесь в режиме симуляции.' :
+      'В ЦУП можно заменить борт или выпустить новую ведомость. Затем вернитесь к экипажу и проверьте его пакет.') +
+    '</p><div class="actions">' + controls + button('reset', 'Сбросить сценарий брифинга') + '</div></section>';
+}
+
+function render() {
+  const model = details();
+  const briefing = view.phase === 'briefing';
+  renderNavigation();
+  byId('tabs').hidden = !briefing;
+  byId('app-shell').classList.toggle('compact-route',!briefing);
+  const leg = legs[view.leg];
+  const offline = !model.dispatch && !model.device.online;
+  byId('route-active').textContent = leg.origin + ' → ' + leg.destination;
+  byId('route-status').innerHTML = tag('Пакет ' + ver(model.pack.number) +
+    (offline ? ' · без связи' : model.old ? ' · доступна ' + ver(model.latest.number) : ''),offline || model.old ? 'warn' : 'neutral');
+  byId('hero-alternates').innerHTML = '<strong>Запасные</strong>' + routes.map((route,index) =>
+    '<span class="hero-alternate' + (view.leg === index ? ' current' : '') + '"><i class="alt-symbol" aria-hidden="true"></i>' +
+    points[route.alternate].name + '</span>').join('');
+  renderHeroMap();
+  if (briefing) renderContent(model);
+  else renderJourney(model);
+  byId('side').innerHTML = briefing ? (model.dispatch ? groundStatus(model) : deviceStatus(model)) + scenarios(model) : journeySidebar(model);
+  showStorage();
+}
+
+const messages = {
+  sync: 'Пакет плеча синхронизирован.',
+  review: 'Ознакомление с версией зафиксировано.',
+  offline: 'Связь отключена. Доступна сохранённая копия.',
+  online: 'Связь восстановлена.',
+  'replace-aircraft': 'Новые версии пакетов опубликованы для обоих плеч.',
+  'load-revision': 'Загрузочная ведомость опубликована для выбранного плеча.',
+  'confirm-load': 'Служба загрузки подтвердила факт загрузки в демонстрации.',
+  reset: 'Начальное состояние восстановлено.',
+};
+
+function docMetadata(doc, pack, legIndex) {
+  const leg = legs[legIndex];
+  return '<p class="hint">DEMO 707 · ' + demoDay + ' · плечо ' + (legIndex + 1) + ', ' + leg.origin + ' → ' + leg.destination +
+    '</p><p class="hint">' + fleet[pack.type].type + ' · ' + pack.aircraft + ' · пакет ' + ver(pack.number) +
+    '</p><p class="hint">' + doc.owner + ' · редакция ' + doc.version + ' · ' + doc.at + ' UTC · ' + docStatus(doc) + '</p>';
+}
+
+function documentSection(doc, pack, legIndex) {
+  const rendered = doc.id === 'route' ?
+    '<img class="export-map" src="' + exportedMap(legIndex) + '" alt="Учебная карта плеча с точками и запасным аэродромом">' +
+    '<p class="hint">Географическая основа Natural Earth.</p>' : '';
+  return '<section class="page"><p class="demo">Учебные данные · для разбора на земле · ' + doc.short + '</p><h2>' + doc.title + '</h2>' +
+    docMetadata(doc, pack, legIndex) + rendered + '<div class="document-body">' + documentBody(doc, pack, legIndex) + '</div></section>';
+}
+
+let mapExportCache = new Map();
+function exportedMap(legIndex) {
+  if (!mapExportCache.has(legIndex)) {
+    const canvas = document.createElement('canvas');
+    routeMapCanvas(canvas, legIndex, 'leg', null, 880, 320, 1);
+    mapExportCache.set(legIndex, canvas.toDataURL('image/png'));
+  }
+  return mapExportCache.get(legIndex);
+}
+
+function makeDownload(anchor, model, docs) {
+  const { pack } = model;
+  const title = docs.length === 1 ? docs[0].title : 'Комплект документов плеча ' + (view.leg + 1);
+  const content = docs.map(doc => documentSection(doc, pack, view.leg)).join('');
+  const packageLabel = model.dispatch ? 'Снимок выпуска ЦУП.' : !model.device.online ?
+    'Сохранённая копия без связи. Последняя синхронизация ' + model.receipt.checkedAt + ' UTC.' :
+    model.old ? 'Предыдущая копия. На момент выгрузки ЦУП уже выпустил ' + ver(model.latest.number) + '.' :
+    'Снимок пакета на устройстве. Последняя синхронизация ' + model.receipt.checkedAt + ' UTC.' +
+    (model.loadUpdate ? ' После этого изменился статус подтверждения загрузки.' : '');
+  const html = '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+    '<title>' + title + '</title><style>body{max-width:920px;margin:20px auto;padding:0 12px;color:#172a39;font:15px/1.45 system-ui,sans-serif}' +
+    'h2{margin:.5em 0}p{margin:.35em 0}.hint{color:#4c6270}.demo{color:#794306;font-weight:bold}' +
+    '.page{margin:18px 0;padding:16px;border:1px solid #d3ddd9}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;margin:10px 0}' +
+    'td,th{border:1px solid #c5d2ce;text-align:left;vertical-align:top;padding:6px;overflow-wrap:anywhere}th{background:#e3f0e9}caption{text-align:left;font-weight:bold;padding:6px 0}' +
+    'dl{display:flex;flex-wrap:wrap;gap:12px}dd{margin:0}.wx-code strong{display:block}.export-map{display:block;width:100%;margin-top:10px}code{overflow-wrap:anywhere}' +
+    '@media print{button{display:none}.page{border:0;break-before:page}.page:first-of-type{break-before:auto}tr{break-inside:avoid}body{font-size:11pt}}</style>' +
+    '<body><button onclick="window.print()">Печать / сохранить в PDF</button><p>' + packageLabel + '</p>' + content + '</body></html>';
+  anchor.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
+  anchor.download = 'DEMO707-' + pack.type + '-leg' + (view.leg + 1) + '-v' + pack.number + '-' + (docs.length === 1 ? docs[0].id : 'package') + '.html';
+}
+
+function openDocument(id) {
+  const model = details();
+  const doc = model.pack.docs.find(item => item.id === id);
+  const note = doc.status === 'withdrawn' ? notice('Документ отозван', 'Ожидается документ для борта ' + model.pack.aircraft + '.', 'danger') :
+    model.old ? notice('Предыдущая копия', 'Синхронизируйте пакет, чтобы открыть новую версию.', 'danger') :
+    doc.status === 'review-needed' ? notice('Ожидается сверка полётного плана', 'В этой версии пакета нет результата сверки OFP с новой загрузочной ведомостью.') :
+    !model.dispatch && !model.device.online ? notice('Локальная копия', 'Актуальность документа без связи неизвестна.') : '';
+  const routeImage = doc.id === 'route' ? '<img style="display:block;width:100%;margin-top:12px" src="' +
+    exportedMap(view.leg) + '" alt="Учебная карта плеча">' : '';
+  byId('document-detail').innerHTML = tag('Учебный документ · ' + doc.short, 'neutral') + '<h2 id="document-title">' +
+    doc.title + '</h2>' + docMetadata(doc, model.pack, view.leg) + note + routeImage +
+    '<div class="document-body">' + documentBody(doc, model.pack, view.leg) + '</div>';
+  makeDownload(byId('download-document'), model, [doc]);
+  byId('document-dialog').showModal();
+}
+
+document.addEventListener('change', event => {
+  const { id, value } = event.target;
+  if (id === 'choose-type' && fleet[value]) {
+    if (!sessions.has(value)) sessions.set(value, createState(value));
+    view.type = value;
+    resetPlannerView();
+    state = sessions.get(value);
+    if (view.role !== 'ground' && !state.devices[view.role]) view.role = 'captain';
+  } else if (id === 'choose-role' && (value === 'ground' || state.devices[value])) {
+    view.role = value;
+  } else {
+    return;
+  }
+  render();
+  byId(id).focus({ preventScroll: true });
+});
+
+document.addEventListener('click', event => {
+  const clicked = event.target.closest('button');
+  if (!clicked) return;
+  const { leg, tab, doc, action, scope, point, phase, appearance } = clicked.dataset;
+  if (appearance) { setAppearance(appearance); return; }
+  if (doc) { openDocument(doc); return; }
+  if (!(leg || tab || action || scope || point || phase)) return;
+  if (action && !storageReady) return;
+
+  if (leg !== undefined) { view.leg = Number(leg); view.point = null; resetPlannerView(); }
+  if (tab) { view.tab = tab; view.phase = 'briefing'; }
+  if (phase) view.phase = phase;
+  if (scope) { view.mapScope = scope; view.point = null; }
+  if (point) view.point = point;
+  if (action === 'reset') {
+    resetPlannerView();
+    state = createState(view.type);
+    sessions.set(view.type, state);
+    Object.assign(view, { leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
+  } else if (action === 'show-ground') {
+    view.role = 'ground';
+  } else if (action && !apply(state, action, view)) {
+    return;
+  }
+
+  if (action && action !== 'show-ground') void persistCrew();
+  render();
+  if (action) byId('feedback').textContent = messages[action] || '';
+  const selector = leg !== undefined ? '[data-leg="' + leg + '"]' : tab ? '#tabs [data-tab="' + tab + '"]' :
+    phase ? '[data-phase="' + phase + '"]' :
+    scope ? '[data-scope="' + scope + '"]' : point ? '[data-point="' + point + '"]' :
+    '[data-action="' + action + '"]:not(:disabled)';
+  const target = document.querySelector(selector) ||
+    document.querySelector('[data-action="' + (action === 'offline' ? 'online' : 'offline') + '"]') ||
+    byId('choose-role');
+  target?.focus({ preventScroll: true });
+  if (clicked.id === 'hero-map-link') byId('content').scrollIntoView({ block:'start' });
+});
+
+window.addEventListener('resize', renderMaps);
+try { setAppearance(localStorage.getItem(appearanceKey)); } catch { /* Default appearance remains usable. */ }
+render();
+void startCrewStorage();
