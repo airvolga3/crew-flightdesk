@@ -9,7 +9,7 @@ const actualNumbers = [
 ];
 const journalKinds = {
   fuel: 'Контроль топлива', waypoint: 'Прохождение точки', route: 'Маршрут и ОВД',
-  weather: 'Погода', tech: 'Техническая запись', delay: 'Задержка', note: 'Другая запись',
+  weather: 'Погода', radio: 'Сообщение по связи', tech: 'Техническая запись', delay: 'Задержка', note: 'Другая запись',
 };
 const archiveKinds = {
   fuel: 'Чек заправки', load: 'Загрузка и груз', flight: 'Полетный документ',
@@ -147,7 +147,7 @@ function sampleFlight(basis, leg) {
 }
 
 function readJournal(values, leg) {
-  if (!journalKinds[values.kind]) throw new Error('Выберите категорию записи.');
+  if (!Object.hasOwn(journalKinds, values.kind)) throw new Error('Выберите категорию записи.');
   const at = utcTime(values.at);
   if (!at) throw new Error('Укажите время записи UTC.');
   const point = values.point || '';
@@ -155,6 +155,7 @@ function readJournal(values, leg) {
   const fuel = readKilograms(values.fuel);
   if (values.kind === 'fuel' && fuel === null) throw new Error('Для контроля топлива укажите фактический остаток.');
   const note = cleanNote(values.note, 1600);
+  if (values.kind === 'radio' && !note) throw new Error('Внесите адресата или отправителя, канал и содержание сообщения.');
   if (!note && !point && fuel === null) throw new Error('Добавьте точку, остаток топлива или запись экипажа.');
   return { kind: values.kind, at, point, fuel, note };
 }

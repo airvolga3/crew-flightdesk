@@ -72,7 +72,7 @@ function ofpContents(pack, legIndex) {
   const alternate = points[route.alternate];
   const arrive = log.at(-1);
   return fields([
-    ['Сценарий', 'Грузовой чартер, плечо ' + (legIndex + 1) + ' из 2'],
+    ['Рейс', flightLabel(flightForType(pack.type).id) + ' · плечо ' + (legIndex + 1) + ' из 2'],
     ['ВС', fleet[pack.type].type + ' · ' + pack.aircraft],
     ['Плановые времена UTC', 'От колодок ' + leg.depart + ' / взлёт ' + route.takeoff +
       ' / посадка ' + arrive.eta + ' / на колодках ' + leg.arrive],
@@ -103,11 +103,26 @@ function cargoRows(load) {
   ];
 }
 
+function communicationPlan(pack, legIndex) {
+  const { origin, destination } = legs[legIndex];
+  const alternate = points[routes[legIndex].alternate];
+  const suffix = String(legIndex + 1);
+  return textBlock('Позывной в учебном FPL · ' + flightForType(pack.type).id) +
+    table(['Участок', 'Учебная станция', 'Основной канал', 'Резерв'], [
+      ['Вылет', origin, 'DEP-' + suffix, 'DEP-R' + suffix],
+      ['По маршруту', 'Учебный район ОВД', 'ENR-' + suffix, 'ENR-R' + suffix],
+      ['Прибытие', destination, 'ARR-' + suffix, 'ARR-R' + suffix],
+      ['Запасной', alternate.name, 'ALT-' + suffix, 'ALT-R' + suffix],
+    ], 'План связи · условные идентификаторы') +
+    textBlock('Рабочие частоты и применимость HF, SELCAL и CPDLC должны поступать из пакета навигационных данных и назначения борта. В демо доступны условные каналы.');
+}
+
 function documentBody(doc, pack, legIndex) {
   if (doc.status === 'withdrawn') return textBlock('Редакция ' + doc.version + ' отозвана. Ожидается выпущенный документ для борта ' + pack.aircraft + '.');
   const leg = legs[legIndex];
   const route = routes[legIndex];
   const spec = fleet[pack.type];
+  const flight = flightForType(pack.type);
   const cargo = cargoRows({ mass: pack.cargoMass });
   const numCargo = cargo.map(([id, desc, value, position]) => [id, desc, kg(value), position]);
   const codes = route.fixes.map(key => points[key].id).join(' → ');
@@ -116,9 +131,9 @@ function documentBody(doc, pack, legIndex) {
   const fuel = fuelPlan(pack.type, legIndex);
   const pendingCargo = textBlock('Данные ожидают выпуска после смены борта.');
   switch (doc.id) {
-    case 'dispatch': return fields([['Задача','Грузовой чартер: доставка комплекта промышленного оборудования'],['Данное плечо',endpoints],['Время сбора экипажа UTC', legIndex ? '12:50 на техпосадке' : '07:25 у стойки ЦУП'],['Наземная задача',leg.purpose],['Ответственный за публикацию','Дежурный ЦУП · DEMO OCC'],['Адресаты',members(pack.type).length + ' назначенных получателей']]);
+    case 'dispatch': return fields([['Рейс', flightLabel(flight.id)], ['Задача', flight.mission], ['Учебная отработка', flight.exercise],['Данное плечо',endpoints],['Время сбора экипажа UTC', legIndex ? '12:50 на техпосадке' : '07:25 у стойки ЦУП'],['Наземная задача',leg.purpose],['Ответственный за публикацию','Дежурный ЦУП · DEMO OCC'],['Адресаты',members(pack.type).length + ' назначенных получателей']]);
     case 'ofp': return ofpContents(pack, legIndex);
-    case 'fpl': return fields([['7 · идентификатор','DEMO707'],['8 · условия','IFR / учебный чартер'],['9 · тип ВС',spec.type],['13 · вылет',leg.origin + ' / ' + leg.depart + ' UTC'],['15 · маршрут',codes],['16 · пункт назначения',leg.destination + ' / запасной ' + alt.name],['19 · дополнительные сведения','Состав на борту — по демонстрационному назначению экипажа.'],['Статус передачи','Учебная раскладка полей. План в систему ОВД не подан.']]);
+    case 'fpl': return fields([['7 · идентификатор', flightForType(pack.type).id],['8 · условия','IFR / учебный чартер'],['9 · тип ВС',spec.type],['13 · вылет',leg.origin + ' / ' + leg.depart + ' UTC'],['15 · маршрут',codes],['16 · пункт назначения',leg.destination + ' / запасной ' + alt.name],['19 · дополнительные сведения','Состав на борту — по демонстрационному назначению экипажа.'],['Статус передачи','Учебная раскладка полей. План в систему ОВД не подан.']]);
     case 'route': return textBlock('Карта использует эти же точки и запасной аэродром. Координаты условных точек заданы для демонстрации интерфейса.') +
       table(['Идентификатор','Точка','Роль','Широта / долгота'], [...route.fixes, route.alternate].map((key,index) => [
         points[key].id,points[key].name,
@@ -156,10 +171,10 @@ function documentBody(doc, pack, legIndex) {
     case 'loadsheet': return fields([['ВС',spec.type + ' · ' + pack.aircraft],['Плановая масса груза',pack.load ? kg(pack.load.mass) : 'Ожидается'],['Мест груза',pack.load ? 3 : 'Ожидается'],['Плановое топливо на взлёте',kg(fuel.takeoff)],['Взлётная масса и индекс центровки','Нет сертифицированного расчёта в учебном пакете.'],['Фактическая загрузка','Отдельный документ службы загрузки.']]) +
       (pack.load ? table(['Место','Описание','Масса','Позиция'],numCargo,'Состав расчётной загрузки') : '');
     case 'loadcheck': return fields([['Ведомость',pack.load ? 'v' + pack.load.revision : 'Ожидается'],['Борт',pack.aircraft],['Ответственный','Демонстрационная служба загрузки'],['Статус',pack.load?.confirmedAt ? 'Подтверждено в учебном сценарии в ' + pack.load.confirmedAt + ' UTC' : 'Ожидается действие ответственного.'],['Замечания','При изменении ведомости требуется новое подтверждение фактической загрузки.']]);
-    case 'notoc': return fields([['Кому','КВС · DEMO 707'],['Плечо',endpoints],['Пример позиции груза','ДЕМО-C / П-03 (условная позиция)'],['Учебное описание','Оборудование с установленной литий-ионной батареей; пример UN 3481, класс 9.'],['Место и масса','1 грузовое место; 400 кг брутто всего модуля. Количество опасного содержимого в учебном образце не задано.'],['Статус','Учебное уведомление без подписей и допуска к перевозке.']]);
+    case 'notoc': return fields([['Кому', 'КВС · ' + flightLabel(flightForType(pack.type).id)],['Плечо',endpoints],['Пример позиции груза','ДЕМО-C / П-03 (условная позиция)'],['Учебное описание','Оборудование с установленной литий-ионной батареей; пример UN 3481, класс 9.'],['Место и масса','1 грузовое место; 400 кг брутто всего модуля. Количество опасного содержимого в учебном образце не задано.'],['Статус','Учебное уведомление без подписей и допуска к перевозке.']]);
     case 'handling': return fields([['Станция',leg.destination],['Задача',leg.purpose],['Приём борта','DEMO HANDLING · координатор площадки'],['Дополнительные работы',legIndex ? 'Сверить оборудование выгрузки и готовность принимающей стороны.' : 'Сверить план заправки, состояние перрона и готовность к продолжению маршрута.'],['Экипаж','Сопровождение экипажа по заявке координатора.']]);
     case 'permits': return table(['Документ','Учебный идентификатор','Статус'],[['Разрешение на посадку','DEMO-PERMIT-' + (legIndex + 1),'Условный пример записи'],['Слот вылета','DEMO-DEP','План ' + leg.depart + ' UTC'],['Слот прилёта','DEMO-ARR','План ' + leg.arrive + ' UTC'],['Разрешения на пролёт','DEMO-OVF','Требуются данные оператора для рабочего рейса.']], 'Реестр разрешений и слотов');
-    case 'contacts': return table(['Служба','Учебный контакт','Назначение'],[['ЦУП','OCC / канал рейса','Публикации и поздние изменения'],['Наземное обслуживание',leg.destination + ' / DEMO HANDLING','Координация станции'],['Служба загрузки','LOAD / канал рейса','Ведомости и фактическая загрузка'],['Метеообеспечение','MET / канал рейса','Актуализация метеопакета']], 'Контакты по плечу');
+    case 'contacts': return communicationPlan(pack, legIndex) + table(['Служба','Учебный контакт','Назначение'],[['ЦУП','OCC / канал рейса','Публикации и поздние изменения'],['Наземное обслуживание',leg.destination + ' / DEMO HANDLING','Координация станции'],['Служба загрузки','LOAD / канал рейса','Ведомости и фактическая загрузка'],['Метеообеспечение','MET / канал рейса','Актуализация метеопакета']], 'Контакты по плечу');
     case 'journey': return fields([['Плановый маршрут',endpoints],['Фактическое время от колодок / взлёта','Ожидается после выполнения'],['Фактическое время посадки / на колодках','Ожидается после выполнения'],['Остаток топлива по прибытии','Ожидается после выполнения'],['Отклонения и замечания','Поле для записи по результатам плеча']]);
     default: throw new Error('Unrecognized demo document: ' + doc.id);
   }

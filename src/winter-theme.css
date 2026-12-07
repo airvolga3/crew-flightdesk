@@ -194,3 +194,12 @@
   [data-view-theme="winter"] .hero-map { height: 171px; border-width: 2px; border-radius: 12px; }
   [data-view-theme="winter"] .phases button { padding-inline: 9px; }
 }
+
+[data-view-theme="winter"] .shell:not(.has-winter-aircraft):not(.compact-route) .route {
+  grid-template-columns: minmax(0,.92fr) minmax(0,1.35fr);
+}
+@media (max-width: 810px) {
+  [data-view-theme="winter"] .shell:not(.has-winter-aircraft):not(.compact-route) .route {
+    grid-template-columns: minmax(0,1fr);
+  }
+}

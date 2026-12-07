@@ -2,16 +2,15 @@ const legs = [
   { origin: 'Северный', destination: 'Степной', from: 'А', to: 'Б', depart: '08:40', arrive: '12:10', purpose: 'Техническая посадка', release: '06:20' },
   { origin: 'Степной', destination: 'Восточный', from: 'Б', to: 'В', depart: '13:25', arrive: '16:05', purpose: 'Выгрузка в пункте назначения', release: '06:24' },
 ];
-const originalAircraft = 'ДЕМО-01';
-const replacementAircraft = 'ДЕМО-02';
 
 function initialLoad(index) {
   return { revision: 1, mass: 22400, source: 'Служба загрузки', confirmedAt: index === 0 ? '06:19' : null };
 }
 
 function createState(type = 'il76') {
+  const { original } = flightForType(type);
   const versions = legs.map((leg, index) => [{
-    number: 1, at: leg.release, aircraft: originalAircraft, type, load: initialLoad(index), cargoMass: 22400,
+    number: 1, at: leg.release, aircraft: original, type, load: initialLoad(index), cargoMass: 22400,
     docs: documents(index, leg.release), reason: 'Исходный пакет опубликован',
     detail: 'ЦУП опубликовал учебный комплект для этого плеча.', loadChange: false,
   }]);
@@ -23,6 +22,23 @@ function createState(type = 'il76') {
   });
   const devices = Object.fromEntries(members(type).map(member => [member.id, newDevice()]));
   return { versions, devices, minute: 28 };
+}
+
+// Older demo packets used the same two tail identifiers for all types.
+function migrateAircraftDesignation(type, briefing, trips = [], drafts = []) {
+  const { original, spare } = flightForType(type);
+  if (type === 'il76') return;
+  const rename = { 'ДЕМО-01': original, 'ДЕМО-02': spare };
+  const packets = briefing ? [
+    ...briefing.versions.flat(),
+    ...Object.values(briefing.devices).flatMap(device => device.legs.map(leg => leg.snapshot)),
+  ] : [];
+  const records = [...packets, ...trips.map(trip => trip?.basis), ...drafts.map(draft => draft?.source)];
+  for (const record of records) {
+    if (!record || !Object.hasOwn(rename, record.aircraft)) continue;
+    record.aircraft = rename[record.aircraft];
+    if (record.detail) record.detail = record.detail.replace(/ДЕМО-0[12]/g, board => rename[board]);
+  }
 }
 
 function current(state, index) { return state.versions[index].at(-1); }
@@ -41,7 +57,8 @@ function apply(state, action, context) {
   const { leg, role } = context;
   const latest = current(state, leg);
   if (role === 'ground') {
-    if (action === 'replace-aircraft' && latest.aircraft === originalAircraft) {
+    const { original, spare } = flightForType(latest.type);
+    if (action === 'replace-aircraft' && latest.aircraft === original) {
       const time = nextTime(state);
       state.versions.forEach((history, index) => {
         const previous = current(state, index);
@@ -49,9 +66,9 @@ function apply(state, action, context) {
           return doc.bound ? { ...doc, status: 'withdrawn', at: time } : { ...doc };
         });
         history.push({
-          ...previous, number: previous.number + 1, at: time, aircraft: replacementAircraft, load: null, docs,
+          ...previous, number: previous.number + 1, at: time, aircraft: spare, load: null, docs,
           reason: 'Замена борта на обоих плечах',
-          detail: 'Борт ДЕМО-01 заменён на ДЕМО-02. Документы, выпущенные для прежнего борта, отозваны.',
+          detail: 'Борт ' + original + ' заменён на ' + spare + '. Документы, выпущенные для прежнего борта, отозваны.',
           loadChange: false,
         });
       });

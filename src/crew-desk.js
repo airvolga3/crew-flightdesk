@@ -13,9 +13,9 @@ const kgInput = (name,label,value) => input(name,label,value,'number','min="0" s
 const utcInput = (name,label,value,required = false) => input(name,label,value,'datetime-local',required ? 'required' : '');
 const textarea = (name,label,value,limit = 1600) => '<label>' + label + '<textarea name="' + name + '" rows="3" maxlength="' +
   limit + '">' + escapeText(value) + '</textarea></label>';
-const choose = (name,label,options, empty = '') => '<label>' + label + '<select name="' + name + '">' +
+const choose = (name,label,options, empty = '', selected = '') => '<label>' + label + '<select name="' + name + '">' +
   (empty ? '<option value="">' + empty + '</option>' : '') +
-  Object.entries(options).map(([k,v]) => '<option value="' + k + '">' + v + '</option>').join('') + '</select></label>';
+  Object.entries(options).map(([k,v]) => '<option value="' + k + '"' + (k === selected ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></label>';
 const submit = label => '<button class="action primary" type="submit">' + label + '</button>';
 const formMessage = '<p class="form-message" role="status" hidden></p>';
 
@@ -85,9 +85,9 @@ function airbornePane(model,index) {
   }));
   const present = actualTimes.some(([key]) => trip.actual[key]) || actualNumbers.some(([key]) => trip.actual[key] != null);
   const manual = editable ? '<form data-form="journal" class="ops-form"><div class="input-grid">' +
-    choose('kind','Тип записи',journalKinds) + utcInput('at','Дата и время UTC','',true) +
+    choose('kind','Тип записи',journalKinds,'', view.role === 'radio' ? 'radio' : view.role === 'navigator' ? 'waypoint' : '') + utcInput('at','Дата и время UTC','',true) +
     choose('point','Точка маршрута',fixOptions,'Без привязки к точке') + kgInput('fuel','Измеренный остаток, кг','') +
-    '</div>' + textarea('note','Содержание записи', '', 1600) + submit('Добавить запись') + formMessage + '</form>' : '';
+    '</div>' + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) + submit('Добавить запись') + formMessage + '</form>' : '';
   const actual = editable ? '<form data-form="actual" class="ops-form"><div class="input-grid">' +
     actualTimes.map(([key,label]) => utcInput(key,label + ' UTC',trip.actual[key])).join('') +
     actualNumbers.map(([key,label]) => kgInput(key,label,trip.actual[key])).join('') + '</div>' +
@@ -282,6 +282,7 @@ function reportHtml(model) {
   const all = journeys[view.type];
   const contexts = all.map((_,i) => journeyContext(model,i));
   const spec = fleet[view.type];
+  const reportTitle = 'Итоговый отчёт ' + flightLabel(view.flightId);
   const aggregate = metricTable(flightAggregate(all,contexts.map(ctx => reportBasis(ctx))),'Весь рейс · сумма двух плеч');
   const sections = contexts.map(({trip,basis,active,comparable},i) => {
     const metrics = comparable ? metricTable(reviewMetrics(trip,basis),'План-факт · UTC и кг') : textBlock('Ожидается выпущенный OFP.');
@@ -300,11 +301,11 @@ function reportHtml(model) {
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
   }).join('');
   return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
-    '<title>Итоговый отчёт DEMO 707</title><style>body{max-width:950px;margin:22px auto;padding:0 12px;color:#172a39;font:15px/1.5 system-ui,sans-serif}' +
+    '<title>' + reportTitle + '</title><style>body{max-width:950px;margin:22px auto;padding:0 12px;color:#172a39;font:15px/1.5 system-ui,sans-serif}' +
     'table{border-collapse:collapse;width:100%;margin:12px 0}th,td{text-align:left;vertical-align:top;border:1px solid #d3ddd9;padding:6px;overflow-wrap:anywhere}' +
     'caption{text-align:left;font-weight:bold}th{background:#e3f0e9}section{margin:26px 0}.hint{color:#4c6270}.timeline li{padding:5px 0}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
-    '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>Итоговый отчёт DEMO 707</h1><p>' +
+    '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
     spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + sections + '</body></html>';
 }
 
@@ -360,7 +361,7 @@ document.addEventListener('click',async event => {
     byId('tabs').querySelector('[data-tab=documents]')?.focus();
   }
   if (journeyAction === 'report') {
-    downloadBlob(new Blob([reportHtml(details())],{type:'text/html;charset=utf-8'}),'DEMO707-' + view.type + '-итоговый-отчёт.html');
+    downloadBlob(new Blob([reportHtml(details())],{type:'text/html;charset=utf-8'}),view.flightId + '-итоговый-отчёт.html');
   }
   if (journeyAction === 'sample' && canWrite(details()) && !writing) {
     const model = details();

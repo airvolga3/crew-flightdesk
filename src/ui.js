@@ -1,4 +1,4 @@
-const view = { type: 'il76', leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
+const view = { flightId: 'DEMO707', get type() { return demoFlights[this.flightId].type; }, leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
 const sessions = new Map([[view.type, createState(view.type)]]);
 let state = sessions.get(view.type);
 const tabs = { overview: 'Сводка', route: 'Маршрут', planner: 'Планировщик', weather: 'Погода', documents: 'Документы', changes: 'Изменения' };
@@ -29,10 +29,10 @@ function details() {
 function renderNavigation() {
   const spec = fleet[view.type];
   const option = (id, label, active) => '<option value="' + id + '"' + (active === id ? ' selected' : '') + '>' + label + '</option>';
-  const roleOptions = list => list.map(member => option(member.id, member.label + ' · ' + member.code, view.role)).join('');
-  byId('roles').innerHTML = '<label>Тип ВС<select id="choose-type">' +
-    Object.entries(fleet).map(([id, entry]) => option(id, entry.type, view.type)).join('') +
-    '</select></label><label>Открыть от имени<select id="choose-role"><optgroup label="Лётный экипаж">' +
+  const roleOptions = list => list.map(member => option(member.id, member.label, view.role)).join('');
+  byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight">' +
+    Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
+    '</select></label><label>Роль в демо<select id="choose-role"><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
     '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
@@ -68,7 +68,8 @@ function packageNotice(model) {
   return '';
 }
 
-function overview({ pack, dispatch }) {
+function overview(model) {
+  const { pack, dispatch } = model;
   const leg = legs[view.leg];
   const waiting = pack.docs.filter(doc => doc.status === 'withdrawn');
   const review = pack.number > 1 ? notice(pack.reason, pack.detail, 'info') : '';
@@ -77,7 +78,11 @@ function overview({ pack, dispatch }) {
   const planCheck = pack.docs.some(doc => doc.status === 'review-needed') ?
     notice('Ожидается сверка полётного плана', 'После изменения загрузки диспетчер проверяет применимость выпущенного OFP.') : '';
   const crew = fleet[pack.type];
-  const crewText = crew.flight.length + ' в лётном' + (crew.technical.length ? ' · ' + crew.technical.length + ' в техническом' : '');
+  const flight = flightForType(pack.type);
+  const names = group => group.map(member => '<li>' + member.label + '</li>').join('');
+  const technicalCrew = crew.technical.length ?
+    '<details class="crew-extra"><summary>Техническое сопровождение · ' + crew.technical.length +
+    '</summary><ul class="crew-roles">' + names(crew.technical) + '</ul></details>' : '';
   const load = pack.load;
   const loadText = load ? '<p>Загрузочная ведомость <strong>' + ver(load.revision) +
     '</strong> · плановая масса груза <strong class="numeric">' + mass(load.mass) + '</strong></p>' +
@@ -87,9 +92,12 @@ function overview({ pack, dispatch }) {
   return review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-doc="ofp">Открыть OFP</button></div>' +
-    '<dl class="facts"><div><dt>Борт в пакете</dt><dd>' + pack.aircraft + '<br>' + crew.type +
-    '</dd></div><div><dt>Экипаж этого плеча</dt><dd>' + crewText + '</dd></div><div><dt>Задача станции</dt><dd>' +
-    leg.purpose + '</dd></div></dl><div class="load"><h3>Загрузка</h3>' + loadText +
+    '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
+    '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
+    leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +
+    '<h3>Назначенный экипаж</h3><ul class="crew-roles">' + names(crew.flight) + '</ul>' + technicalCrew +
+    '</section>' + roleBriefing(model) +
+    '<div class="load"><h3>Загрузка</h3>' + loadText +
     '<p class="hint">В сценарии есть груз с батареей. Уведомление командиру доступно в документах с отметкой о статусе.</p></div>' +
     (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
 }
@@ -242,12 +250,12 @@ function deviceStatus(model) {
 
 function scenarios(model) {
   const controls = model.dispatch ?
-    button('replace-aircraft', 'Заменить борт на обоих плечах', { disabled: model.pack.aircraft === replacementAircraft }) +
+    button('replace-aircraft', 'Заменить борт на обоих плечах', { disabled: model.pack.aircraft !== flightForType(model.pack.type).original }) +
     button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
     button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) }) :
     button('show-ground', 'Перейти в ЦУП');
   return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
-    (model.dispatch ? 'ЦУП и служба загрузки действуют здесь в режиме симуляции.' :
+    (model.dispatch ? 'ЦУП меняет борт в пределах назначенного типа ВС. Экипаж получает новую версию пакета.' :
       'В ЦУП можно заменить борт или выпустить новую ведомость. Затем вернитесь к экипажу и проверьте его пакет.') +
     '</p><div class="actions">' + controls + button('reset', 'Сбросить сценарий брифинга') + '</div></section>';
 }
@@ -257,11 +265,19 @@ function render() {
   const briefing = view.phase === 'briefing';
   renderNavigation();
   byId('tabs').hidden = !briefing;
-  byId('app-shell').classList.toggle('compact-route',!briefing);
+  const shell = byId('app-shell');
+  shell.classList.toggle('compact-route', !briefing);
+  shell.classList.toggle('has-winter-aircraft', model.pack.type === 'an124');
+  byId('ruslan-ornament').hidden = model.pack.type !== 'an124';
+  const flight = flightLabel(view.flightId);
+  byId('active-flight').textContent = flight;
+  byId('route-title').textContent = fleet[model.pack.type].type;
+  byId('flight-footer').textContent = flight + ' · два плеча';
+  document.title = 'Электронный рейс · ' + flight;
   const leg = legs[view.leg];
   const offline = !model.dispatch && !model.device.online;
   byId('route-active').textContent = leg.origin + ' → ' + leg.destination;
-  byId('route-status').innerHTML = tag('Пакет ' + ver(model.pack.number) +
+  byId('route-status').innerHTML = tag('Борт ' + model.pack.aircraft, 'neutral') + ' ' + tag('Пакет ' + ver(model.pack.number) +
     (offline ? ' · без связи' : model.old ? ' · доступна ' + ver(model.latest.number) : ''),offline || model.old ? 'warn' : 'neutral');
   byId('hero-alternates').innerHTML = '<strong>Запасные</strong>' + routes.map((route,index) =>
     '<span class="hero-alternate' + (view.leg === index ? ' current' : '') + '"><i class="alt-symbol" aria-hidden="true"></i>' +
@@ -286,7 +302,7 @@ const messages = {
 
 function docMetadata(doc, pack, legIndex) {
   const leg = legs[legIndex];
-  return '<p class="hint">DEMO 707 · ' + demoDay + ' · плечо ' + (legIndex + 1) + ', ' + leg.origin + ' → ' + leg.destination +
+  return '<p class="hint">' + flightLabel(flightForType(pack.type).id) + ' · ' + demoDay + ' · плечо ' + (legIndex + 1) + ', ' + leg.origin + ' → ' + leg.destination +
     '</p><p class="hint">' + fleet[pack.type].type + ' · ' + pack.aircraft + ' · пакет ' + ver(pack.number) +
     '</p><p class="hint">' + doc.owner + ' · редакция ' + doc.version + ' · ' + doc.at + ' UTC · ' + docStatus(doc) + '</p>';
 }
@@ -327,7 +343,7 @@ function makeDownload(anchor, model, docs) {
     '@media print{button{display:none}.page{border:0;break-before:page}.page:first-of-type{break-before:auto}tr{break-inside:avoid}body{font-size:11pt}}</style>' +
     '<body><button onclick="window.print()">Печать / сохранить в PDF</button><p>' + packageLabel + '</p>' + content + '</body></html>';
   anchor.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
-  anchor.download = 'DEMO707-' + pack.type + '-leg' + (view.leg + 1) + '-v' + pack.number + '-' + (docs.length === 1 ? docs[0].id : 'package') + '.html';
+  anchor.download = flightForType(pack.type).id + '-leg' + (view.leg + 1) + '-v' + pack.number + '-' + (docs.length === 1 ? docs[0].id : 'package') + '.html';
 }
 
 function openDocument(id) {
@@ -348,12 +364,12 @@ function openDocument(id) {
 
 document.addEventListener('change', event => {
   const { id, value } = event.target;
-  if (id === 'choose-type' && fleet[value]) {
-    if (!sessions.has(value)) sessions.set(value, createState(value));
-    view.type = value;
+  if (id === 'choose-flight' && Object.hasOwn(demoFlights, value)) {
+    view.flightId = value;
+    if (!sessions.has(view.type)) sessions.set(view.type, createState(view.type));
+    state = sessions.get(view.type);
+    Object.assign(view, { leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
     resetPlannerView();
-    state = sessions.get(value);
-    if (view.role !== 'ground' && !state.devices[view.role]) view.role = 'captain';
   } else if (id === 'choose-role' && (value === 'ground' || state.devices[value])) {
     view.role = value;
   } else {
@@ -399,7 +415,7 @@ document.addEventListener('click', event => {
     document.querySelector('[data-action="' + (action === 'offline' ? 'online' : 'offline') + '"]') ||
     byId('choose-role');
   target?.focus({ preventScroll: true });
-  if (clicked.id === 'hero-map-link') byId('content').scrollIntoView({ block:'start' });
+  if (clicked.id === 'hero-map-link' || clicked.closest('.role-briefing')) byId('content').scrollIntoView({ block:'start' });
 });
 
 window.addEventListener('resize', renderMaps);

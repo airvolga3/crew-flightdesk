@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Электронный рейс · DEMO 707</title>
+<title>Электронный рейс · учебная демоверсия</title>
 <meta name="theme-color" content="#f0e9db">
 <!-- APP_INSTALL_LINKS -->
 <style>
@@ -209,7 +209,7 @@ dialog form { margin-top: 18px; }
 <header class="top">
   <div class="top-inner">
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i></span><span>Электронный рейс</span></div>
-    <div class="mode" id="roles" role="group" aria-label="Роль в демонстрации"></div>
+    <div class="mode" id="roles" role="group" aria-label="Учебный рейс и роль"></div>
     <div class="appearance" role="group" aria-label="Оформление">
       <button type="button" class="theme-button" data-appearance="day" aria-pressed="false">День</button>
       <button type="button" class="theme-button" data-appearance="night" aria-pressed="false">Ночь</button>
@@ -221,8 +221,8 @@ dialog form { margin-top: 18px; }
   <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><span id="storage-status" class="store-status" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
-      <div class="flight-meta"><strong>DEMO 707</strong><span>18 января 2027 · UTC</span></div>
-      <h1 id="route-title">Грузовой чартер</h1>
+      <div class="flight-meta"><strong id="active-flight"></strong><span>18 января 2027 · UTC</span></div>
+      <h1 id="route-title"></h1>
       <p class="route-active" id="route-active"></p>
       <div class="route-status" id="route-status"></div>
     </div>
@@ -234,7 +234,7 @@ dialog form { margin-top: 18px; }
         <span class="hero-map-alternates" id="hero-alternates"></span>
       </span>
     </button>
-    <figure class="winter-ornament" aria-label="Фетровая иллюстрация Ан-124 «Руслан»">
+    <figure class="winter-ornament" id="ruslan-ornament" hidden aria-label="Фетровая иллюстрация Ан-124 «Руслан»">
       <figcaption>Ан-124 «Руслан»</figcaption>
     </figure>
   </section>
@@ -247,7 +247,7 @@ dialog form { margin-top: 18px; }
     </section>
     <aside class="side" id="side" aria-label="Статусы и действия"></aside>
   </div>
-  <div class="footer"><span>Время и действия в сценарии моделируются локально.</span><span>DEMO 707 · два плеча</span></div>
+  <div class="footer"><span>Время и действия в сценарии моделируются локально.</span><span id="pwa-status" role="status" hidden></span><span id="flight-footer"></span></div>
 </main>
 <div class="sr" id="feedback" aria-live="polite" aria-atomic="true"></div>
 <dialog id="document-dialog" class="doc-dialog" aria-labelledby="document-title">

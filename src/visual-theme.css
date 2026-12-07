@@ -325,3 +325,22 @@ dialog::backdrop { background: #081810bb; }
   .phases button { padding-inline: 7px; }
   .quick-links { grid-template-columns: repeat(auto-fit,minmax(78px,1fr)); }
 }
+
+#route-title { font-size: clamp(29px,3.8vw,52px); overflow-wrap: anywhere; }
+#ruslan-ornament[hidden] { display: none; }
+.assignment-mission { color: var(--muted); font-size: 14px; }
+.assignment-mission strong { color: var(--ink); }
+.crew-assignment, .role-briefing {
+  margin-block: 14px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--input);
+}
+.crew-assignment h3, .role-briefing h3 { margin: 0 0 6px; }
+.crew-roles { display: flex; flex-wrap: wrap; gap: 5px 16px; padding-left: 18px; margin-block: 5px; }
+.crew-extra { padding-top: 6px; color: var(--muted); }
+.role-briefing .table-wrap { margin-block: 9px; }
+.role-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.role-links .action { background: var(--paper); }
+.role-links small { display: block; color: var(--amber); }

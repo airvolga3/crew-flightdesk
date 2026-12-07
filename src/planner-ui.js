@@ -207,7 +207,7 @@ function addPlannerPoint(name, lat, lon) {
 function exportPlannerDraft(draft, variant) {
   const alternate = points[draft.alternate];
   const data = [
-    ['УЧЕБНЫЙ ЧЕРНОВИК МАРШРУТА', 'Источник', 'Пакет ' + ver(draft.source.number), draft.source.aircraft],
+    ['УЧЕБНЫЙ ЧЕРНОВИК МАРШРУТА', flightLabel(view.flightId), 'Источник', 'Пакет ' + ver(draft.source.number), draft.source.aircraft],
     ['Плечо', view.leg + 1], ['Взлёт UTC', draft.departure], ['Путевая скорость, уз', draft.speed],
     ['Часовой расход, кг/ч', draft.burn], ['Общая дистанция, NM', variant.estimate.nm],
     ['Время, мин', variant.estimate.minutes], ['Расход на полёт, кг', variant.estimate.fuel],
@@ -219,7 +219,7 @@ function exportPlannerDraft(draft, variant) {
   const anchor = document.createElement('a');
   const url = URL.createObjectURL(new Blob(['\ufeff', data], { type: 'text/csv;charset=utf-8' }));
   anchor.href = url;
-  anchor.download = 'DEMO707-' + view.type + '-leg' + (view.leg + 1) + '-route-draft.csv';
+  anchor.download = view.flightId + '-leg' + (view.leg + 1) + '-route-draft.csv';
   document.body.append(anchor);
   anchor.click();
   anchor.remove();

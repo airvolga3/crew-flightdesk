@@ -6,7 +6,7 @@ root = project / 'src'
 docs = project / 'docs'
 scripts = ['flight-data.js','documents.js','model.js','map-base.js','map.js',
            'journey-model.js','planner-model.js','crew-storage.js','crew-desk.js',
-           'map-interaction.js','planner-ui.js','ui.js']
+           'map-interaction.js','planner-ui.js','role-briefing.js','ui.js']
 def encoded_asset(name):
     return 'url(data:image/jpeg;base64,' + b64encode((root/name).read_bytes()).decode('ascii') + ')'
 
@@ -25,12 +25,14 @@ install = '''<link rel="manifest" href="manifest.webmanifest">
 register = '''
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {
-    document.getElementById('pwa-status').textContent = 'Автономное открытие пока недоступно.';
+    const status = document.getElementById('pwa-status');
+    status.textContent = 'Автономное открытие пока недоступно.';
+    status.hidden = false;
   });
 }
 '''
 (docs/'index.html').write_text(head.replace('<!-- APP_INSTALL_LINKS -->', install)
-    .replace('DEMO 707 · два плеча','<span id="pwa-status">DEMO 707 · два плеча</span>') + body + register + foot)
+     + body + register + foot)
 worker = (root/'crew-service-worker.js').read_text()
 fingerprint = sha256(worker.encode())
 for name in ['index.html','manifest.webmanifest','icon-192.png','icon-512.png']:

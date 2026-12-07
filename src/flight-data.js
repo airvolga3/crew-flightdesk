@@ -22,6 +22,31 @@ const fleet = {
   b747: { type: 'Boeing 747-400F', flight: pilots, technical: [], trip: [38800, 29500], taxi: 650, alternate: 3700, reserve: 4500 },
 };
 
+const demoFlights = {
+  DEMO707: {
+    id: 'DEMO707', type: 'il76', original: 'ДЕМО-01', spare: 'ДЕМО-02',
+    mission: 'Промышленное оборудование с технической посадкой',
+    exercise: 'Сверка навигационного журнала и метеоусловий на техпосадке.',
+  },
+  DEMO124: {
+    id: 'DEMO124', type: 'an124', original: 'ДЕМО-11', spare: 'ДЕМО-12',
+    mission: 'Крупногабаритный груз и техническое сопровождение',
+    exercise: 'Распределение работы между пилотами, штурманом, бортрадистом и технической командой.',
+  },
+  DEMO737: {
+    id: 'DEMO737', type: 'b737', original: 'ДЕМО-21', spare: 'ДЕМО-22',
+    mission: 'Доставка комплектующих',
+    exercise: 'Позднее изменение загрузки и сверка редакций ведомости и OFP.',
+  },
+  DEMO747: {
+    id: 'DEMO747', type: 'b747', original: 'ДЕМО-31', spare: 'ДЕМО-32',
+    mission: 'Магистральный грузовой чартер',
+    exercise: 'Замена борта и проверка применимости документов к новому борту.',
+  },
+};
+const flightLabel = id => id.replace('DEMO', 'DEMO ');
+const flightForType = type => Object.values(demoFlights).find(flight => flight.type === type);
+
 function members(type) { return [...fleet[type].flight, ...fleet[type].technical]; }
 function memberLabel(type, role) {
   return role === 'ground' ? 'ЦУП' : members(type).find(member => member.id === role)?.label;

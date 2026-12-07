@@ -42,9 +42,13 @@ async function startCrewStorage() {
     const previous = await crewRead('state', 'flight');
     if (previous?.schema === 1) {
       for (const type of Object.keys(fleet)) {
-        if (previous.briefings[type]) sessions.set(type, previous.briefings[type]);
-        if (previous.journeys[type]) journeys[type] = previous.journeys[type];
-        if (previous.plannerDrafts?.[type]) plannerDrafts[type] = previous.plannerDrafts[type];
+        const briefing = previous.briefings[type];
+        const trips = previous.journeys[type];
+        const drafts = previous.plannerDrafts?.[type];
+        migrateAircraftDesignation(type, briefing, trips, drafts);
+        if (briefing) sessions.set(type, briefing);
+        if (trips) journeys[type] = trips;
+        if (drafts) plannerDrafts[type] = drafts;
       }
       state = sessions.get(view.type);
     }

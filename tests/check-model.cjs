@@ -4,8 +4,8 @@ const vm = require('node:vm');
 
 const source = ['flight-data.js', 'documents.js', 'model.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
 const sandbox = vm.createContext({ structuredClone });
-vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody };', sandbox);
-const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody } = sandbox.model;
+vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation };', sandbox);
+const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation } = sandbox.model;
 const context = (leg = 0, role = 'captain') => ({ leg, role });
 const s = createState();
 assert.equal(current(s, 0).number, 1);
@@ -51,8 +51,19 @@ assert.equal(current(s, 0).docs.find(document => document.id === 'ofp').status, 
 assert.match(current(s, 0).detail, /для борта ДЕМО-02/);
 assert.equal(apply(s, 'confirm-load', context(0, 'ground')), false);
 assert.equal(current(s, 0).docs.find(doc => doc.id === 'notoc').status, 'withdrawn');
+assert.deepEqual(Object.keys(demoFlights), ['DEMO707', 'DEMO124', 'DEMO737', 'DEMO747']);
+assert.equal(demoFlights.DEMO707.type, 'il76');
+const usedBoards = new Set();
 for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737: [2, 0], b747: [2, 0] })) {
   const typed = createState(type);
+  const assignment = flightForType(type);
+  assert.equal(assignment.type, type);
+  assert.ok(!usedBoards.has(assignment.original));
+  usedBoards.add(assignment.original);
+  assert.ok(!usedBoards.has(assignment.spare));
+  usedBoards.add(assignment.spare);
+  assert.equal(current(typed, 0).aircraft, assignment.original);
+  assert.equal(apply(typed, 'sync', context(0, 'radio')), type === 'an124');
   assert.equal(fleet[type].flight.length, counts[0]);
   assert.equal(fleet[type].technical.length, counts[1]);
   assert.equal(Object.keys(typed.devices).length, counts[0] + counts[1]);
@@ -68,6 +79,26 @@ for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737:
     assert.equal(fuel.block, fuel.taxi + fuel.trip + fuel.contingency + fuel.alternate + fuel.reserve);
     assert.equal(cargoRows(pack.load).reduce((sum, item) => sum + item[2], 0), pack.cargoMass);
     for (const document of pack.docs) assert.ok(documentBody(document, pack, leg).length > 100, type + ' ' + document.id);
+    assert.match(documentBody(pack.docs.find(document => document.id === 'fpl'), pack, leg), new RegExp(assignment.id));
   }
+  assert.equal(apply(typed, 'replace-aircraft', context(0, 'ground')), true);
+  assert.equal(current(typed, 0).aircraft, assignment.spare);
+  assert.equal(current(typed, 1).type, type);
+  assert.equal(cached(typed, context()).aircraft, assignment.original);
 }
+const oldAn = createState('an124');
+const oldPacket = current(oldAn, 0);
+oldPacket.aircraft = 'ДЕМО-02';
+oldPacket.detail = 'Борт ДЕМО-01 заменён на ДЕМО-02.';
+oldAn.devices.captain.legs[0].snapshot.aircraft = 'ДЕМО-01';
+const oldJourney = [{ basis: { aircraft: 'ДЕМО-01', version: 1 } }];
+const oldPlanner = [{ source: { aircraft: 'ДЕМО-02', number: 2 } }, null];
+migrateAircraftDesignation('an124', oldAn, oldJourney, oldPlanner);
+assert.equal(oldPacket.aircraft, 'ДЕМО-12');
+assert.equal(oldPacket.detail, 'Борт ДЕМО-11 заменён на ДЕМО-12.');
+assert.equal(cached(oldAn, context()).aircraft, 'ДЕМО-11');
+assert.equal(oldJourney[0].basis.aircraft, 'ДЕМО-11');
+assert.equal(oldPlanner[0].source.aircraft, 'ДЕМО-12');
+migrateAircraftDesignation('an124', oldAn, oldJourney, oldPlanner);
+assert.equal(oldPacket.aircraft, 'ДЕМО-12');
 console.log('PASS: 4 types, both legs, crew counts and recipient isolation, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');
