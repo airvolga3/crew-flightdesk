@@ -29,7 +29,7 @@ function details() {
 function renderNavigation() {
   const spec = fleet[view.type];
   const option = (id, label, active) => '<option value="' + id + '"' + (active === id ? ' selected' : '') + '>' + label + '</option>';
-  const roleOptions = list => list.map(member => option(member.id, member.label, view.role)).join('');
+  const roleOptions = list => list.map(member => option(member.id, assignedMemberLabel(view.type, member), view.role)).join('');
   byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight">' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
     '</select></label><label>Роль в демо<select id="choose-role"><optgroup label="Лётный экипаж этого рейса">' +
@@ -79,7 +79,8 @@ function overview(model) {
     notice('Ожидается сверка полётного плана', 'После изменения загрузки диспетчер проверяет применимость выпущенного OFP.') : '';
   const crew = fleet[pack.type];
   const flight = flightForType(pack.type);
-  const names = group => group.map(member => '<li>' + member.label + '</li>').join('');
+  const names = group => group.map(member => '<li><strong>' + memberName(pack.type, member.id) +
+    '</strong><span>' + member.label + '</span></li>').join('');
   const technicalCrew = crew.technical.length ?
     '<details class="crew-extra"><summary>Техническое сопровождение · ' + crew.technical.length +
     '</summary><ul class="crew-roles">' + names(crew.technical) + '</ul></details>' : '';
@@ -219,7 +220,8 @@ function groundStatus(model) {
     const device = state.devices[member.id];
     const item = device.legs[view.leg];
     const received = item.snapshot.number;
-    return '<div class="ground-row"><strong>' + member.label + ' · ' + member.code + '</strong><p class="hint">Получена ' + ver(received) +
+    return '<div class="ground-row"><strong>' + memberName(model.pack.type, member.id) + '</strong><p class="hint">' +
+      member.label + ' · ' + member.code + '</p><p class="hint">Получена ' + ver(received) +
       ' в ' + item.receivedAt + ' UTC' + (received < model.pack.number ? ' · новая версия не скачана' : '') +
       '</p><p class="hint">' + (item.reviewed ? 'Ознакомился с ' + ver(item.reviewed) + ' в ' + item.reviewedAt + ' UTC' :
         'Ознакомление ещё не зафиксировано') + '</p></div>';

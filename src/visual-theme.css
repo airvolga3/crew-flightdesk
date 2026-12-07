@@ -337,7 +337,16 @@ dialog::backdrop { background: #081810bb; }
   background: var(--input);
 }
 .crew-assignment h3, .role-briefing h3 { margin: 0 0 6px; }
-.crew-roles { display: flex; flex-wrap: wrap; gap: 5px 16px; padding-left: 18px; margin-block: 5px; }
+.crew-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 8px 16px;
+  list-style: none;
+  padding: 0;
+  margin-block: 8px;
+}
+.crew-roles strong { display: block; color: var(--ink); }
+.crew-roles span { display: block; font-size: 13px; color: var(--muted); }
 .crew-extra { padding-top: 6px; color: var(--muted); }
 .role-briefing .table-wrap { margin-block: 9px; }
 .role-links { display: flex; flex-wrap: wrap; gap: 6px; }

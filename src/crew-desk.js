@@ -182,7 +182,7 @@ function badgeStatus(form, message) {
 let writing = false;
 function stampAuthor() {
   const member = members(view.type).find(entry => entry.id === view.role);
-  return member ? member.label + ' · ' + member.code : 'ЦУП';
+  return member ? assignedMemberLabel(view.type, member) + ' · ' + member.code : 'ЦУП';
 }
 function localId() {
   return globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
