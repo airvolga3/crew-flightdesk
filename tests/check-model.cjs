@@ -2,10 +2,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = ['flight-data.js', 'documents.js', 'model.js', 'duty-schedule.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
+const source = ['flight-data.js', 'documents.js', 'model.js', 'duty-schedule.js', 'preflight-checklist.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
 const sandbox = vm.createContext({ structuredClone });
-vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins };', sandbox);
-const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins } = sandbox.model;
+vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins, preparationItems, preparationItem, applyPreparationCheck };', sandbox);
+const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins, preparationItems, preparationItem, applyPreparationCheck } = sandbox.model;
 const context = (leg = 0, role = 'captain') => ({ leg, role });
 const s = createState();
 assert.equal(current(s, 0).number, 1);
@@ -88,6 +88,17 @@ for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737:
   assert.equal(fleet[type].technical.length, counts[1]);
   assert.equal(Object.keys(typed.devices).length, counts[0] + counts[1]);
   assert.equal(Object.keys(assignment.crew).length, members(type).length);
+  assert.equal(preparationItems(type, 'ground').length, 0);
+  assert.equal(preparationItems(type, 'radio').includes('radioPlan'), type === 'an124');
+  for (const member of members(type)) {
+    const tasks = preparationItems(type, member.id);
+    assert.ok(tasks.length >= 3, type + ' prep: ' + member.id);
+    assert.equal(new Set(tasks).size, tasks.length);
+    for (const id of tasks) {
+      const item = preparationItem(current(typed, 0), 0, member.id, id);
+      assert.ok(item.sources.length && item.pending.every(Boolean), id + ' refers to documents in the package');
+    }
+  }
   for (const member of members(type)) {
     const name = memberName(type, member.id);
     assert.match(name, /^\p{Lu}\p{Ll}+ \p{Lu}\p{Ll}+$/u);
@@ -138,6 +149,25 @@ assert.equal(applyDutyCheckin('il76', 'firstOfficer', 'offblock-1', 'mark', chec
 assert.equal(applyDutyCheckin('il76', 'captain', 'offblock-1', 'undo', checkinTime), true);
 assert.equal(dutyCheckins.il76['offblock-1'].captain, undefined);
 assert.equal(dutyCheckins.il76['offblock-1'].firstOfficer, checkinTime);
+const prepState = createState();
+const prepPack = current(prepState, 0);
+assert.equal(applyPreparationCheck(prepPack, 0, 'ground', 'package', 'mark', checkinTime), false);
+assert.equal(applyPreparationCheck(prepPack, 0, 'firstOfficer', 'performance', 'mark', checkinTime), false);
+for (const id of ['package', 'ofp', 'meteo']) {
+  assert.equal(applyPreparationCheck(prepPack, 0, 'captain', id, 'mark', checkinTime), true);
+  assert.equal(preparationItem(prepPack, 0, 'captain', id).marked, checkinTime);
+}
+assert.equal(preparationItem(prepPack, 1, 'captain', 'package').marked, null);
+assert.equal(preparationItem(prepPack, 0, 'firstOfficer', 'package').marked, null);
+assert.equal(applyPreparationCheck(prepPack, 0, 'captain', 'ofp', 'mark', 'later'), false);
+assert.equal(apply(prepState, 'load-revision', context(0, 'ground')), true);
+const updatedPrep = current(prepState, 0);
+assert.ok(preparationItem(updatedPrep, 0, 'captain', 'package').revisit);
+assert.equal(preparationItem(updatedPrep, 0, 'captain', 'ofp').marked, null);
+assert.equal(applyPreparationCheck(updatedPrep, 0, 'captain', 'ofp', 'mark', checkinTime), false);
+assert.equal(preparationItem(updatedPrep, 0, 'captain', 'meteo').marked, checkinTime);
+assert.equal(applyPreparationCheck(updatedPrep, 0, 'captain', 'meteo', 'undo', checkinTime), true);
+assert.equal(preparationItem(updatedPrep, 0, 'captain', 'meteo').marked, null);
 const oldAn = createState('an124');
 const oldPacket = current(oldAn, 0);
 oldPacket.aircraft = 'ДЕМО-02';
@@ -153,4 +183,4 @@ assert.equal(oldJourney[0].basis.aircraft, 'ДЕМО-11');
 assert.equal(oldPlanner[0].source.aircraft, 'ДЕМО-12');
 migrateAircraftDesignation('an124', oldAn, oldJourney, oldPlanner);
 assert.equal(oldPacket.aircraft, 'ДЕМО-12');
-console.log('PASS: 4 types, both legs, named crew assignments, duty and crew check-in isolation, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');
+console.log('PASS: 4 types, both legs, named crew assignments, duty, crew check-ins, and versioned preparation checks, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');

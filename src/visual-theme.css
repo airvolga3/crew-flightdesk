@@ -424,3 +424,35 @@ dialog::backdrop { background: #081810bb; }
 .duty-members { padding: 0; margin: 0 0 5px; list-style: none; }
 .duty-members > li { padding: 3px 0; border-top: 1px solid var(--line); }
 .duty-members small, .duty-team-count { color: var(--muted); }
+
+.prep-checklist {
+  margin-block: 15px 20px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--input);
+}
+.prep-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; }
+.prep-heading h3 { margin: 0; }
+.prep-heading a { color: var(--teal); font-size: 13px; padding-block: 4px; }
+.prep-items, .prep-roster { padding: 0; margin: 0; list-style: none; }
+.prep-items > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(115px, 30%);
+  align-items: start;
+  gap: 7px 12px;
+  border-top: 1px solid var(--line);
+  padding: 10px 6px;
+}
+.prep-items > li.prep-complete { background: var(--mint); box-shadow: inset 3px 0 0 var(--teal); padding-left: 9px; }
+.prep-items p { margin: 2px 0 7px; }
+.prep-sources { display: flex; flex-wrap: wrap; gap: 4px; }
+.prep-sources .action, .prep-control .action { background: var(--paper); padding-inline: 8px; }
+.prep-control { display: grid; justify-items: start; gap: 5px; }
+.prep-team { margin-top: 9px; }
+.prep-team summary { color: var(--teal); min-height: 44px; padding-block: 9px; cursor: pointer; }
+.prep-roster li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; border-top: 1px solid var(--line); padding-block: 6px; font-size: 13px; }
+@media (max-width: 555px) {
+  .prep-items > li { grid-template-columns: minmax(0, 1fr); }
+  .prep-control { display: flex; flex-wrap: wrap; align-items: center; }
+}

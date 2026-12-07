@@ -45,8 +45,8 @@ function preparationPane(model, index) {
     '<button class="action" data-doc="ofp">Открыть OFP</button><button class="action" data-doc="fuel">Расчёт из брифинга</button></div>' +
     '<dl class="facts"><div><dt>Задача</dt><dd>' + leg.purpose + '</dd></div><div><dt>От колодок UTC</dt><dd>' +
     leg.depart + '</dd></div><div><dt>Борт и план</dt><dd>' + basis.aircraft + ' · пакет v' + basis.version +
-    '</dd></div></dl>' + planNotice +
-    '<h3>Топливная заявка по OFP</h3>' +
+    '</dd></div></dl>' + planNotice + preparationChecklist(model, index) +
+    '<h3 id="fuel-request-heading">Топливная заявка по OFP</h3>' +
     fields([['Плановое топливо на стоянке',kg(basis.block)],['Дополнительно по заявке',trip.request.extra == null ? '—' : kg(target.extra)],
       ['Требуемый остаток после заправки',kg(target.target)],['Топливо на борту до заправки',trip.request.onBoard == null ? '—' : kg(trip.request.onBoard)],
       ['К заправке по введённым данным',target.uplift == null ? 'Ожидается замер до заправки' : kg(target.uplift)],
