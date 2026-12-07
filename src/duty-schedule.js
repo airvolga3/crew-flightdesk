@@ -16,6 +16,29 @@ const dutyMinutes = time => {
 const dutyDuration = minutes => Math.floor(minutes / 60) + ' ч ' + String(minutes % 60).padStart(2, '0') + ' мин';
 const dutyWindow = (start, end) => end ? start + '–' + end : start;
 
+const dutyCheckins = Object.fromEntries(Object.keys(fleet).map(type => [type, {}]));
+
+function dutyStepKey(row) {
+  return row.record ? row.id + '-' + (row.record.leg + 1) : row.id;
+}
+
+function applyDutyCheckin(type, role, key, action, at) {
+  if (!fleet[type]?.flight?.some(member => member.id === role)) return false;
+  const valid = dutySchedule(type).groups.some(group => group.rows.some(row => dutyStepKey(row) === key));
+  if (!valid) return false;
+  const steps = dutyCheckins[type];
+  if (action === 'mark' && !steps[key]?.[role]) {
+    (steps[key] ??= {})[role] = at;
+    return true;
+  }
+  if (action === 'undo' && steps[key]?.[role]) {
+    delete steps[key][role];
+    if (!Object.keys(steps[key]).length) delete steps[key];
+    return true;
+  }
+  return false;
+}
+
 function dutySchedule(type) {
   const profile = dutyProfiles[type];
   const start = legs[0].origin;
@@ -100,25 +123,97 @@ function dutyActual(type, row) {
   return when + ' UTC · ' + (offset > 0 ? '+' : '') + offset + ' мин';
 }
 
+function dutyCheckinTime(value) {
+  return shortUTC(value) + ' UTC';
+}
+
+function dutyProgress(type, steps, own) {
+  const members = fleet[type].flight;
+  const marks = dutyCheckins[type];
+  const checked = row => own ? Boolean(marks[dutyStepKey(row)]?.[view.role]) :
+    members.every(member => marks[dutyStepKey(row)]?.[member.id]);
+  const count = steps.filter(checked).length;
+  const next = own ? steps.find(row => !checked(row)) : null;
+  const label = own ? 'Мои отметки' : 'Шаги с отметками всего экипажа';
+  return '<section class="duty-progress"><div><strong>' + label + '</strong><span>' +
+    count + ' из ' + steps.length + '</span></div><progress value="' + count + '" max="' + steps.length +
+    '" aria-label="' + label + '"></progress>' + (next ?
+      '<p class="hint">Следующий шаг по графику · ' + next.from + ' UTC · ' + next.label + '</p>' :
+      own ? '<p class="hint">Вы отметились на всех шагах.</p>' : '') + '</section>';
+}
+
+function dutyCheckControls(type, row, own, showTeam) {
+  const key = dutyStepKey(row);
+  const marks = dutyCheckins[type][key] ?? {};
+  const members = fleet[type].flight;
+  const total = members.filter(member => marks[member.id]).length;
+  const stamp = own && marks[view.role];
+  const phaseLabel = row.record ? row.label + ', плечо ' + (row.record.leg + 1) : row.label;
+  const control = (action, label) => '<button type="button" class="action duty-check-button" data-duty-check="' +
+    action + '" aria-label="' + label + ' · ' + phaseLabel + '"' + (storageReady ? '' : ' disabled') + '>' + label + '</button>';
+  const personal = own ? stamp ?
+    '<div class="duty-personal"><span class="duty-checked">✓ Моя отметка · ' + dutyCheckinTime(stamp) + '</span>' +
+    control('undo', 'Снять отметку') + '</div>' :
+    '<div class="duty-personal">' + control('mark', 'Отметиться') + '</div>' : '';
+  const count = 'Экипаж · ' + total + ' из ' + members.length;
+  const team = showTeam ?
+    '<details class="duty-crew"><summary>' + count + '</summary><ul class="duty-members">' + members.map(member => {
+      const time = marks[member.id];
+      return '<li><span>' + assignedMemberLabel(type, member) + '</span><small>' +
+        (time ? '✓ ' + dutyCheckinTime(time) : 'Ожидает отметки') + '</small></li>';
+    }).join('') + '</ul></details>' : '<small class="duty-team-count">' + count + '</small>';
+  return personal + team;
+}
+
 function dutyPane(model) {
   const type = model.pack.type;
   const plan = dutySchedule(type);
+  const own = fleet[type].flight.some(member => member.id === view.role);
+  const showTeam = model.dispatch || view.role === 'captain';
+  const steps = plan.groups.flatMap(group => group.rows);
   return '<dl class="duty-totals">' +
     '<div><dt>Плановое рабочее время</dt><dd>' + dutyDuration(plan.duration) +
     '</dd><span>' + dutyWindow(plan.report, plan.finish) + ' UTC</span></div>' +
     '<div><dt>В воздухе</dt><dd>' + dutyDuration(plan.airborne) + '</dd><span>Два плеча по OFP</span></div>' +
     '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>Сумма двух плеч</span></div></dl>' +
-    '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. Фактические отметки вылета и прибытия берутся из бортжурнала.</p>' +
+    dutyProgress(type, steps, own) +
+    '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. ' +
+    (own ? 'Отмечайтесь после каждого шага. Фиксируется время нажатия. ' : '') +
+    'Фактические времена полёта берутся из бортжурнала.</p>' +
     plan.groups.map(group => '<section class="duty-group"><h3>' + group.title + '</h3><ol class="duty-timeline">' +
       group.rows.map(row => {
         const actual = dutyActual(type, row);
-        return '<li data-duty-event="' + row.id + '"><span class="duty-time numeric">' + dutyWindow(row.from, row.to) +
+        const key = dutyStepKey(row);
+        const marks = dutyCheckins[type][key] ?? {};
+        const marked = own ? marks[view.role] : fleet[type].flight.every(member => marks[member.id]);
+        return '<li class="' + (marked ? 'duty-is-checked' : '') + '" data-duty-event="' + row.id +
+          '" data-duty-step="' + key + '"><span class="duty-time numeric">' + dutyWindow(row.from, row.to) +
           '</span><div><strong>' + row.label + '</strong><p class="hint">' + row.detail + '</p>' +
-          (actual ? '<small class="duty-actual">Факт ' + actual + '</small>' : '') + '</div></li>';
+          (actual ? '<small class="duty-actual">Факт ' + actual + '</small>' : '') +
+          dutyCheckControls(type, row, own, showTeam) + '</div></li>';
       }).join('') + '</ol></section>').join('') +
     '<div class="inline-actions duty-actions"><button type="button" class="action" data-phase="airborne">Внести фактические времена</button>' +
     '<button type="button" class="action" data-phase="review">Открыть итоги рейса</button>' +
     '<button type="button" class="action" data-doc="contacts">Служебные контакты</button></div>';
+}
+
+function changeDutyCheckin(control) {
+  if (!storageReady || view.phase !== 'schedule') return;
+  const row = control.closest('[data-duty-step]');
+  const key = row.dataset.dutyStep;
+  const action = control.dataset.dutyCheck;
+  if (!applyDutyCheckin(view.type, view.role, key, action, new Date().toISOString())) return;
+
+  const expanded = [...document.querySelectorAll('.duty-crew[open]')]
+    .map(details => details.closest('[data-duty-step]').dataset.dutyStep);
+  renderJourney(details());
+  for (const step of expanded) {
+    document.querySelector('[data-duty-step="' + step + '"] .duty-crew').open = true;
+  }
+  const button = document.querySelector('[data-duty-step="' + key + '"] button[data-duty-check]');
+  button?.focus({ preventScroll: true });
+  byId('feedback').textContent = action === 'mark' ? 'Отметка поставлена.' : 'Отметка снята.';
+  void persistCrew();
 }
 
 function dutyReport(plan) {

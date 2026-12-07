@@ -380,7 +380,7 @@ dialog::backdrop { background: #081810bb; }
 .duty-group { margin-block: 16px; }
 .duty-group h3 { margin-bottom: 6px; }
 .duty-timeline { margin: 0; padding: 0; list-style: none; }
-.duty-timeline li {
+.duty-timeline > li {
   display: grid;
   grid-template-columns: minmax(46px, max-content) minmax(0, 1fr);
   column-gap: 12px;
@@ -392,5 +392,35 @@ dialog::backdrop { background: #081810bb; }
 .duty-timeline p { margin: 2px 0 0; }
 .duty-actual { display: block; margin-top: 3px; color: var(--teal); }
 @media (max-width: 470px) {
-  .duty-timeline li { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
+  .duty-timeline > li { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
 }
+
+.duty-progress {
+  padding: 11px 12px;
+  margin-bottom: 12px;
+  background: var(--input);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.duty-progress > div, .duty-members > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 3px 8px;
+}
+.duty-progress progress { display: block; width: 100%; height: 8px; margin-block: 8px; accent-color: var(--teal); }
+.duty-progress p { margin: 0; }
+.duty-timeline > li.duty-is-checked {
+  background: var(--mint);
+  box-shadow: inset 3px 0 0 var(--teal);
+  padding-inline: 8px;
+}
+.duty-personal { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; margin-top: 5px; }
+.duty-check-button { background: var(--paper); }
+.duty-checked { color: var(--teal); font-weight: 720; font-size: 13px; }
+.duty-crew { color: var(--muted); font-size: 13px; margin-top: 3px; }
+.duty-crew summary { min-height: 36px; padding-block: 8px 4px; cursor: pointer; }
+.duty-members { padding: 0; margin: 0 0 5px; list-style: none; }
+.duty-members > li { padding: 3px 0; border-top: 1px solid var(--line); }
+.duty-members small, .duty-team-count { color: var(--muted); }

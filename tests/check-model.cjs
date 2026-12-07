@@ -4,8 +4,8 @@ const vm = require('node:vm');
 
 const source = ['flight-data.js', 'documents.js', 'model.js', 'duty-schedule.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
 const sandbox = vm.createContext({ structuredClone });
-vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes };', sandbox);
-const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes } = sandbox.model;
+vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins };', sandbox);
+const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins } = sandbox.model;
 const context = (leg = 0, role = 'captain') => ({ leg, role });
 const s = createState();
 assert.equal(current(s, 0).number, 1);
@@ -70,6 +70,7 @@ for (const [type, counts] of Object.entries({ il76: [4, 4], an124: [6, 7], b737:
   assert.ok(byId('medical').to < schedule.briefingStart && byId('briefing').to < schedule.transferStart);
   assert.ok(byId('transfer-to-aircraft').to < movement[0].from);
   assert.equal(movement.length, 8);
+  assert.equal(new Set(events.map(dutyStepKey)).size, events.length);
   assert.equal(movement[2].from, navLog(type, 0).at(-1).eta);
   assert.equal(movement[6].from, navLog(type, 1).at(-1).eta);
   assert.ok(byId('transfer-from-aircraft').detail.includes('DEMO EAST'));
@@ -123,6 +124,20 @@ assert.deepEqual(
   [dutySchedule('il76').report, dutySchedule('il76').finish, dutySchedule('il76').duration],
   ['07:05', '17:00', 595],
 );
+const checkinTime = '2027-01-18T07:11:00.000Z';
+assert.equal(applyDutyCheckin('il76', 'ground', 'report', 'mark', checkinTime), false);
+assert.equal(applyDutyCheckin('il76', 'tech1', 'report', 'mark', checkinTime), false);
+assert.equal(applyDutyCheckin('il76', 'captain', 'invalid-step', 'mark', checkinTime), false);
+assert.equal(applyDutyCheckin('il76', 'captain', 'offblock-1', 'mark', checkinTime), true);
+assert.equal(applyDutyCheckin('il76', 'captain', 'offblock-1', 'mark', 'later'), false);
+assert.equal(dutyCheckins.il76['offblock-1'].captain, checkinTime);
+assert.equal(dutyCheckins.il76['offblock-2'], undefined);
+assert.equal(dutyCheckins.an124['offblock-1'], undefined);
+assert.equal(applyDutyCheckin('il76', 'firstOfficer', 'offblock-1', 'undo', checkinTime), false);
+assert.equal(applyDutyCheckin('il76', 'firstOfficer', 'offblock-1', 'mark', checkinTime), true);
+assert.equal(applyDutyCheckin('il76', 'captain', 'offblock-1', 'undo', checkinTime), true);
+assert.equal(dutyCheckins.il76['offblock-1'].captain, undefined);
+assert.equal(dutyCheckins.il76['offblock-1'].firstOfficer, checkinTime);
 const oldAn = createState('an124');
 const oldPacket = current(oldAn, 0);
 oldPacket.aircraft = 'ДЕМО-02';
@@ -138,4 +153,4 @@ assert.equal(oldJourney[0].basis.aircraft, 'ДЕМО-11');
 assert.equal(oldPlanner[0].source.aircraft, 'ДЕМО-12');
 migrateAircraftDesignation('an124', oldAn, oldJourney, oldPlanner);
 assert.equal(oldPacket.aircraft, 'ДЕМО-12');
-console.log('PASS: 4 types, both legs, named crew assignments, duty schedule, recipient isolation, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');
+console.log('PASS: 4 types, both legs, named crew assignments, duty and crew check-in isolation, 23 templates, fuel/cargo arithmetic, offline and revision safeguards');

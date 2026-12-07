@@ -390,6 +390,7 @@ document.addEventListener('change', event => {
 document.addEventListener('click', event => {
   const clicked = event.target.closest('button');
   if (!clicked) return;
+  if (clicked.dataset.dutyCheck) { changeDutyCheckin(clicked); return; }
   const { leg, tab, doc, action, scope, point, phase, appearance } = clicked.dataset;
   if (appearance) { setAppearance(appearance); return; }
   if (doc) { openDocument(doc); return; }
