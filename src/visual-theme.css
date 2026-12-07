@@ -327,7 +327,6 @@ dialog::backdrop { background: #081810bb; }
 }
 
 #route-title { font-size: clamp(29px,3.8vw,52px); overflow-wrap: anywhere; }
-#ruslan-ornament[hidden] { display: none; }
 .assignment-mission { color: var(--muted); font-size: 14px; }
 .assignment-mission strong { color: var(--ink); }
 .crew-assignment, .role-briefing {

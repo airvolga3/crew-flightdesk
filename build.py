@@ -11,8 +11,14 @@ def encoded_asset(name):
     return 'url(data:image/jpeg;base64,' + b64encode((root/name).read_bytes()).decode('ascii') + ')'
 
 winter = (root/'winter-theme.css').read_text()
-winter = winter.replace('WINTER_ART_ASSET',encoded_asset('winter-ruslan.jpg'))
-winter = winter.replace('WINTER_FLEECE_ASSET',encoded_asset('winter-fleece.jpg'))
+for variant, image in {
+    'IL76': 'winter-il76.jpg',
+    'AN124': 'winter-ruslan.jpg',
+    'B737': 'winter-b737.jpg',
+    'B747': 'winter-b747.jpg',
+    'FLEECE': 'winter-fleece.jpg',
+}.items():
+    winter = winter.replace(f'WINTER_{variant}_ASSET', encoded_asset(image))
 head = ((root/'header.html').read_text()
         .replace('/* CREW_VISUAL_THEME */',(root/'visual-theme.css').read_text())
         .replace('/* CREW_WINTER_THEME */',winter)

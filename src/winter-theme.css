@@ -2,7 +2,6 @@
 
 :root[data-view-theme="winter"] {
   color-scheme: light;
-  --winter-art: WINTER_ART_ASSET;
   --winter-fleece: WINTER_FLEECE_ASSET;
   --ink: #25372f;
   --muted: #546259;
@@ -79,6 +78,11 @@
 }
 [data-view-theme="winter"] .hero-map-caption { background: linear-gradient(145deg,#24473d,#204033); border-radius: 10px; }
 [data-view-theme="winter"] .hero-map:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+[data-view-theme="winter"] .winter-ornament[data-aircraft="il76"] { --winter-art: WINTER_IL76_ASSET; }
+[data-view-theme="winter"] .winter-ornament[data-aircraft="an124"] { --winter-art: WINTER_AN124_ASSET; }
+[data-view-theme="winter"] .winter-ornament[data-aircraft="b737"] { --winter-art: WINTER_B737_ASSET; }
+[data-view-theme="winter"] .winter-ornament[data-aircraft="b747"] { --winter-art: WINTER_B747_ASSET; }
+
 [data-view-theme="winter"] .winter-ornament {
   position: relative;
   display: grid;
@@ -193,13 +197,4 @@
   [data-view-theme="winter"] .winter-ornament figcaption { margin: 4px; padding: 3px 4px; font-size: 10px; }
   [data-view-theme="winter"] .hero-map { height: 171px; border-width: 2px; border-radius: 12px; }
   [data-view-theme="winter"] .phases button { padding-inline: 9px; }
-}
-
-[data-view-theme="winter"] .shell:not(.has-winter-aircraft):not(.compact-route) .route {
-  grid-template-columns: minmax(0,.92fr) minmax(0,1.35fr);
-}
-@media (max-width: 810px) {
-  [data-view-theme="winter"] .shell:not(.has-winter-aircraft):not(.compact-route) .route {
-    grid-template-columns: minmax(0,1fr);
-  }
 }
