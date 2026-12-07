@@ -1,7 +1,7 @@
 const roomLifetime = 7 * 86400 * 1000;
 const roomPattern = /^[a-f0-9]{24}$/;
 const invitePattern = /^[a-f0-9]{48}$/;
-const sharedActions = new Set(['sync', 'review', 'replace-aircraft', 'load-revision', 'release-ofp', 'confirm-load', 'station-change', 'release-station-docs', 'accept-station-load']);
+const sharedActions = new Set(['sync', 'review', 'replace-aircraft', 'release-replacement-docs', 'load-revision', 'release-ofp', 'confirm-load', 'station-change', 'release-station-docs', 'accept-station-load']);
 const publicAppOrigin = 'https://airvolga3.github.io';
 const operationLimit = Math.ceil(technicalPhotoLimit / 3) * 4 + 12 * 1024;
 
@@ -36,7 +36,7 @@ function applySharedOperation(room, role, op, at) {
     return op.previous === (decisions[leg].assignment?.revision ?? 0) &&
       assignPilotDuties(type, leg, role, op.pf, at, decisions);
   }
-  if (op.kind === 'ofp') return confirmBriefingOfp(model, leg, role, op.key, at, decisions);
+  if (op.kind === 'ofp') return !room.journeys[leg].closed && confirmBriefingOfp(model, leg, role, op.key, at, decisions);
   if (op.kind === 'check') {
     if (model.dispatch || model.old || model.loadUpdate || !preparationItems(type, role, leg, decisions).includes(op.id)) return false;
     const item = preparationItem(model.pack, leg, role, op.id, checks, decisions);
@@ -54,6 +54,19 @@ function applySharedOperation(room, role, op, at) {
 function readRoomState(row) {
   const flight = JSON.parse(row.state);
   flight.journeys ??= legs.map(newSharedJourney);
+  // Recover the published historical package even in rooms closed before leg-scoped replacement existed.
+  const { briefing } = flight;
+  flight.journeys.forEach(({ closed, basis }, leg) => {
+    if (!closed || !basis) return;
+    const pack = briefing.versions[leg].find(item => item.number === basis.version && item.aircraft === basis.aircraft);
+    if (!pack) return;
+    (briefing.finalizedPackages ??= {})[leg] = pack.number;
+    for (const device of Object.values(briefing.devices)) {
+      const receipt = device.legs[leg];
+      if (receipt.snapshot.number > pack.number) receipt.snapshot = structuredClone(pack);
+      if (receipt.reviewed > pack.number) { receipt.reviewed = 0; receipt.reviewedAt = null; }
+    }
+  });
   return flight;
 }
 

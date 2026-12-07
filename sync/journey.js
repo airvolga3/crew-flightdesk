@@ -8,9 +8,8 @@ function newSharedJourney() {
 }
 
 function confirmedJourneyBasis(room, leg) {
-  const confirmation = room.decisions[leg].confirmations.at(-1);
-  const used = confirmation && room.briefing.versions[leg].find(pack => ofpKey(pack, leg) === confirmation.key);
-  return used ? makeBasis(used, leg) : null;
+  const pack = current(room.briefing, leg);
+  return currentOfpConfirmation(pack, leg, room.decisions) ? makeBasis(pack, leg) : null;
 }
 
 function recordSharedJournal(trip, operation, leg, stamp) {
@@ -63,30 +62,34 @@ function applyJourneyOperation(room, actor, operation, at) {
   if (!pilotRoles.includes(actor) || operation.previous !== trip.revision) return false;
   if (kind === 'journey-close' && actor === 'captain') {
     if (trip.closed) return 'unchanged';
-    const latest = current(room.briefing, leg);
-    if (latest.stationChange && !currentOfpConfirmation(latest, leg, room.decisions)) {
-      throw new Error('Для передачи второго плеча подтвердите OFP после изменения загрузки.');
-    }
-    const basis = latest.stationChange ? makeBasis(latest, leg) : trip.basis || confirmedJourneyBasis(room, leg);
-    if (!basis) throw new Error('Для передачи нужен OFP, подтверждённый КВС.');
-    if (actualTimes.some(([key]) => !trip.actual[key]) || trip.actual.takeoffFuel == null || trip.actual.landingFuel == null) {
-      throw new Error('Перед передачей внесите четыре времени движения и топливо на взлёте и посадке.');
-    }
-    trip.basis = basis;
+    const block = journeyHandoverBlock(trip, room.briefing, leg, room.decisions);
+    if (block) throw new Error(block);
+    trip.basis = makeBasis(current(room.briefing, leg), leg);
     trip.closed = { actor, at, revision: trip.revision };
     return true;
   }
   if (trip.closed) throw new Error('Плечо уже передано в ЦУП. Итог зафиксирован.');
   if (kind === 'journey-actual') {
     if (!operation.values || typeof operation.values !== 'object') return false;
+    const { briefing } = room;
+    const seen = briefing.devices[actor].legs[leg].snapshot;
+    const source = operation.package === undefined ? seen : briefing.versions[leg].find(pack => pack.number === operation.package);
+    if (!source || source.number > seen.number || source.aircraft !== current(briefing, leg).aircraft) {
+      throw new Error('Синхронизируйте пакет нового борта и сверяйте фактические данные по нему.');
+    }
+    const previousAircraft = actualAircraftFor(trip, briefing, leg);
+    const rebased = previousAircraft !== source.aircraft;
     const next = readActual(operation.values);
-    const fields = [...actualTimes, ...actualNumbers].filter(([key]) => (trip.actual[key] ?? null) !== next[key]);
+    const fields = [...actualTimes, ...actualNumbers].filter(([key]) => (trip.actual[key] ?? null) !== next[key])
+      .map(([key, label]) => ({ label, prior: trip.actual[key] ?? null, next: next[key] }));
+    if (rebased) fields.push({ label: 'Борт фактических данных', prior: previousAircraft, next: source.aircraft });
     if (!fields.length) return 'unchanged';
     const changes = trip.actualChanges ??= [];
     if (changes.length >= journeyEditLimit) throw new Error('Достигнут предел изменений факта учебного плеча.');
-    changes.push({ author, at, fields: fields.map(([key, label]) => ({ label, prior: trip.actual[key] ?? null, next: next[key] })) });
+    changes.push({ author, at, fields });
     trip.actual = next;
-    trip.basis ||= confirmedJourneyBasis(room, leg);
+    trip.actualAircraft = source.aircraft;
+    if (rebased || !trip.basis) trip.basis = confirmedJourneyBasis(room, leg);
   } else if (kind === 'journey-debrief') {
     if (typeof operation.text !== 'string') return false;
     const text = cleanNote(operation.text, 1600);

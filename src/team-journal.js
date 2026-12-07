@@ -109,7 +109,7 @@ async function saveSharedJourneyForm(form, kind, leg, values, trip, photoData) {
   if (!teamCanWrite()) throw new Error('Для записи факта или комментария нужна связь с сервером.');
   const previous = Number(form.dataset.revision);
   if (previous !== trip.revision) throw new Error('Откройте свежие общие данные перед сохранением.');
-  const operation = kind === 'actual' ? { kind: 'journey-actual', values: readActual(values) } :
+  const operation = kind === 'actual' ? { kind: 'journey-actual', package: Number(form.dataset.package), values: readActual(values) } :
     { kind: 'journey-debrief', text: cleanNote(values.debrief, 1600) };
   const response = await sendTeamOperation({ ...operation, leg, previous }, {
     onSuccess() {

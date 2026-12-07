@@ -105,6 +105,33 @@ function stationChangeSection(model) {
     '</section>';
 }
 
+function replacementSection(model) {
+  const { dispatch, pack, latest } = model;
+  const online = dispatch || (model.device.online && (!teamSession || teamSession.connected));
+  const shown = online ? latest : pack;
+  const { original, spare } = flightForType(shown.type);
+  if (shown.aircraft !== spare || shown.stationChange) return '';
+  const ordered = ['aircraft', 'mel', 'lir', 'loadsheet', 'loadcheck', 'notoc', 'performance', 'ofp'];
+  const rows = ordered.map(id => {
+    const doc = shown.docs.find(item => item.id === id);
+    return [doc.short, doc.version, docStatus(doc)];
+  });
+  let action = '';
+  if (dispatch && !journeyFor(view.type, view.leg).closed) {
+    const availability = { disabled: !teamCanWrite() };
+    if (canReleaseReplacementDocs(shown)) action = button('release-replacement-docs', 'Выпустить документы для нового борта', availability);
+    else if (canConfirmLoad(shown)) action = button('confirm-load', 'Имитировать подтверждение фактической загрузки', availability);
+    else if (canReleaseOfp(shown)) action = button('release-ofp', 'Выпустить новую редакцию учебного OFP', availability);
+  }
+  const confirmation = currentOfpConfirmation(shown, view.leg);
+  return '<section class="briefing-decision" aria-label="Замена борта"><h3>Замена борта на плече ' + (view.leg + 1) + '</h3>' +
+    '<p>' + original + ' → ' + spare + ' · пакет ' + ver(shown.number) + '</p>' +
+    (!online ? '<p class="hint">Показана последняя сохранённая копия.</p>' : '') +
+    table(['Документ', 'Редакция', 'Статус'], rows, 'Документы нового борта') +
+    '<p class="hint">' + (confirmation ? 'КВС подтвердил OFP для этого борта и пакета.' : 'Для передачи итогов требуется подтверждение OFP для этого борта и пакета.') + '</p>' +
+    '<div class="inline-actions">' + action + '<button type="button" class="action" data-tab="documents">Открыть пакет документов</button></div></section>';
+}
+
 function overview(model) {
   const { pack, dispatch } = model;
   const leg = legs[view.leg];
@@ -128,7 +155,7 @@ function overview(model) {
     (load.confirmedAt ? '<p class="hint">Факт загрузки зафиксировала служба загрузки в <strong class="numeric">' + load.confirmedAt +
       ' UTC</strong> по ведомости ' + ver(load.revision) + '.</p>' : '<p class="hint">Ожидается подтверждение фактической загрузки от службы загрузки.</p>') :
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
-  return stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
+  return replacementSection(model) + stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
@@ -247,7 +274,8 @@ function renderContent(model) {
   const leg = legs[view.leg];
   const heading = view.tab === 'overview' ? 'Плечо ' + (view.leg + 1) + '. ' + leg.origin + ' → ' + leg.destination : tabs[view.tab];
   const old = model.old || (!model.dispatch && !model.device.online);
-  const body = { overview, route: mapSection, planner: plannerSection, weather: () => weatherReport(view.leg), documents: documentList, changes: () => stationChangeSection(model) + changeLog(model) };
+  const body = { overview, route: mapSection, planner: plannerSection, weather: () => weatherReport(view.leg), documents: documentList,
+    changes: () => replacementSection(model) + stationChangeSection(model) + changeLog(model) };
   byId('content').innerHTML = '<div class="content-heading"><div><h2>' + heading + '</h2><p class="hint">Пакет выпустил ЦУП в ' +
     model.pack.at + ' UTC</p></div>' + tag('Пакет ' + ver(model.pack.number), old ? 'warn' : 'neutral') + '</div>' +
     packageNotice(model) + body[view.tab](model);
@@ -293,13 +321,22 @@ function deviceStatus(model) {
 }
 
 function scenarios(model) {
-  const controls = model.dispatch ?
-    button('replace-aircraft', 'Заменить борт на обоих плечах', { disabled: model.pack.aircraft !== flightForType(model.pack.type).original }) +
-    (model.pack.stationChange || canStartStationChange(model.pack, view.leg) ? '' :
-      button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
-      (canReleaseOfp(model.pack) ? button('release-ofp', 'Выпустить новую редакцию учебного OFP') : '') +
-      button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) })) :
-    teamSession ? '' : button('show-ground', 'Перейти в ЦУП');
+  const completed = Boolean(journeyFor(view.type, view.leg).closed);
+  const { original } = flightForType(model.pack.type);
+  let controls = teamSession ? '' : button('show-ground', 'Перейти в ЦУП');
+  if (model.dispatch) {
+    const alsoNext = view.leg === 0 && !journeyFor(view.type, 1).closed && current(activeBriefing(), 1).aircraft === original;
+    const station = model.pack.stationChange || canStartStationChange(model.pack, view.leg);
+    const replacement = model.pack.aircraft !== original && ofpDocument(model.pack).status !== 'issued';
+    controls = completed ? '<p class="hint">Итоги переданы. Пакет этого плеча зафиксирован.</p>' :
+      button('replace-aircraft', alsoNext ? 'Заменить борт на обоих плечах' : 'Заменить борт на этом плече',
+        { disabled: !teamCanWrite() || model.pack.aircraft !== original }) +
+      (station || replacement ? '' :
+        button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: !teamCanWrite() || model.pack.loadChange }) +
+        (canReleaseOfp(model.pack) ? button('release-ofp', 'Выпустить новую редакцию учебного OFP', { disabled: !teamCanWrite() }) : '') +
+        (model.pack.aircraft === original ? button('confirm-load', 'Имитировать подтверждение факта загрузки',
+          { disabled: !teamCanWrite() || !canConfirmLoad(model.pack) }) : ''));
+  }
   return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
     (model.dispatch ? 'ЦУП меняет борт в пределах назначенного типа ВС. Экипаж получает новую версию пакета.' :
       'В ЦУП можно заменить борт или выпустить новую ведомость. Затем вернитесь к экипажу и проверьте его пакет.') +
@@ -345,7 +382,8 @@ const messages = {
   review: 'Ознакомление с версией зафиксировано.',
   offline: 'Связь отключена. Доступна сохранённая копия.',
   online: 'Связь восстановлена.',
-  'replace-aircraft': 'Новые версии пакетов опубликованы для обоих плеч.',
+  'replace-aircraft': 'Замена борта зарегистрирована. Откройте сводку, чтобы перевыпустить документы.',
+  'release-replacement-docs': 'Учебные документы для нового борта опубликованы.',
   'station-change': 'Изменение загрузки зарегистрировано для второго плеча.',
   'release-station-docs': 'Редакции NOTOC и исходных данных взлёта опубликованы.',
   'accept-station-load': 'КВС подтвердил сверку комплекта загрузки.',

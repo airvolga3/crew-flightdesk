@@ -43,6 +43,28 @@ function makeBasis(pack, index) {
   };
 }
 
+function actualAircraftFor(trip, briefing, leg) {
+  if (trip.actualAircraft || trip.basis?.aircraft) return trip.actualAircraft ?? trip.basis.aircraft;
+  // Earlier drafts lacked an aircraft field. Only infer it if every package names the same aircraft.
+  const history = briefing.versions[leg];
+  const aircraft = history[0].aircraft;
+  return history.every(pack => pack.aircraft === aircraft) ? aircraft : null;
+}
+
+function journeyHandoverBlock(trip, briefing, leg, decisions) {
+  const pack = current(briefing, leg);
+  if (!currentOfpConfirmation(pack, leg, decisions)) {
+    return 'КВС должен подтвердить актуальный OFP по борту ' + pack.aircraft + ', пакет v' + pack.number + '.';
+  }
+  if (actualTimes.some(([key]) => !trip.actual[key]) || trip.actual.takeoffFuel == null || trip.actual.landingFuel == null) {
+    return 'Внесите четыре времени движения и топливо на взлёте и посадке.';
+  }
+  if (actualAircraftFor(trip, briefing, leg) !== pack.aircraft) {
+    return 'Сверьте фактические данные по борту ' + pack.aircraft + ' и сохраните их в бортжурнале.';
+  }
+  return '';
+}
+
 function utcTime(value) {
   if (!value) return null;
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) throw new Error('Проверьте дату и время UTC.');

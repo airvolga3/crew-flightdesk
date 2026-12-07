@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createLocalServer } from '../sync/local.mjs';
-import { ofpKey, preparationItem } from '../sync/bundle.local.mjs';
+import { createSyncService, ofpKey, preparationItem } from '../sync/bundle.local.mjs';
 
 const server = createLocalServer();
 server.listen(0, '127.0.0.1');
@@ -125,10 +125,28 @@ try {
   assert.equal((await send('firstOfficer', { ...actual, leg: 1, previous: 0 })).status, 200);
   assert.equal((await send('captain', { ...close(1), leg: 1 })).status, 409);
   const afterReceipt = (await read('ground')).body;
-  assert.equal((await send('ground', { kind: 'briefing', leg: 0, action: 'replace-aircraft', package: 3 })).status, 200);
+  assert.equal((await send('ground', { kind: 'briefing', leg: 0, action: 'replace-aircraft', package: 3 })).status, 409);
+  assert.equal((await send('ground', { kind: 'briefing', leg: 1, action: 'replace-aircraft', package: 1 })).status, 200);
   const afterChange = (await read('ground')).body;
   assert.equal(afterChange.seq, afterReceipt.seq + 1);
   assert.deepEqual(afterChange.flight.journeys[0], afterReceipt.flight.journeys[0]);
+  assert.deepEqual(afterChange.flight.briefing.versions[0], afterReceipt.flight.briefing.versions[0]);
+  const legacyFlight = structuredClone(afterChange.flight);
+  const priorPack = legacyFlight.briefing.versions[0].at(-1);
+  const erroneousPack = { ...priorPack, number: priorPack.number + 1, aircraft: legacyFlight.briefing.versions[1].at(-1).aircraft };
+  legacyFlight.briefing.versions[0].push(erroneousPack);
+  const obsoleteReceipt = legacyFlight.briefing.devices.captain.legs[0];
+  obsoleteReceipt.snapshot = erroneousPack;
+  obsoleteReceipt.reviewed = erroneousPack.number;
+  delete legacyFlight.briefing.finalizedPackages;
+  const digest = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(invites.captain))).toString('hex');
+  const legacyRow = { id, expires: Date.now() + 60000, seq: 1, auth: JSON.stringify({ [digest]: 'captain' }), state: JSON.stringify(legacyFlight) };
+  const legacyApi = createSyncService({ get: () => legacyRow });
+  const restored = await (await legacyApi(new Request(root + roomPath, { headers: { Authorization: 'Bearer ' + invites.captain } }))).json();
+  assert.equal(restored.flight.briefing.finalizedPackages[0], priorPack.number);
+  assert.deepEqual(restored.flight.briefing.devices.captain.legs[0].snapshot, priorPack);
+  assert.equal(restored.flight.briefing.devices.captain.legs[0].reviewed, 0);
+  assert.equal(restored.flight.briefing.versions[0].at(-1).number, erroneousPack.number, 'preserve historical records');
   for (const type of ['an124', 'b737', 'b747']) {
     const other = await fetchRoom('/v1/rooms', null, { type });
     assert.equal(other.status, 201);
@@ -172,6 +190,52 @@ try {
   assert.equal(handover.status, 200);
   assert.equal(handover.body.flight.journeys[1].basis.version, 4);
   assert.equal(handover.body.flight.journeys[1].basis.cargo, 21500);
+  for (const change of ['load-revision', 'replace-aircraft']) {
+    const auditRoom = (await fetchRoom('/v1/rooms', null, { type: 'b737' })).body;
+    const audit = (role, data) => fetchRoom('/v1/rooms/' + auditRoom.id, auditRoom.invites[role], data);
+    const leg = 1;
+    const revise = (role, action, packageId) => audit(role, { kind: 'briefing', action, leg, package: packageId });
+    const finish = previous => audit('captain', { kind: 'journey-close', leg, previous });
+    const confirm = pack => audit('captain', { kind: 'ofp', leg, key: ofpKey(pack, leg) });
+    const approved = auditRoom.flight.briefing.versions[leg][0];
+    assert.equal((await confirm(approved)).status, 200);
+    assert.equal((await audit('firstOfficer', { ...actual, leg, previous: 0 })).status, 200);
+    const changed = await revise('ground', change, 1);
+    assert.equal(changed.status, 200);
+    assert.equal((await finish(1)).status, 409, change + ' invalidates the previously confirmed OFP');
+    let active = changed.body.flight.briefing.versions[leg].at(-1);
+    assert.deepEqual(changed.body.flight.briefing.versions[0], auditRoom.flight.briefing.versions[0]);
+    assert.equal((await confirm(approved)).status, 409);
+    if (change === 'replace-aircraft') {
+      assert.equal((await revise('ground', 'release-ofp', active.number)).status, 409);
+      const released = await revise('ground', 'release-replacement-docs', active.number);
+      assert.equal(released.status, 200);
+      active = released.body.flight.briefing.versions[leg].at(-1);
+      assert.equal(active.docs.find(doc => doc.id === 'notoc').status, 'issued');
+      assert.equal((await revise('ground', 'release-ofp', active.number)).status, 409);
+      assert.equal((await revise('ground', 'confirm-load', active.number)).status, 200);
+    }
+    const released = await revise('ground', 'release-ofp', active.number);
+    assert.equal(released.status, 200);
+    active = released.body.flight.briefing.versions[leg].at(-1);
+    assert.equal((await revise('captain', 'sync', active.number)).status, 200);
+    assert.equal((await confirm(active)).status, 200);
+    let revision = 1;
+    if (change === 'replace-aircraft') {
+      assert.equal((await finish(revision)).status, 409, 'the old aircraft fact cannot be transferred');
+      assert.equal((await audit('firstOfficer', { ...actual, leg, previous: revision })).status, 409);
+      assert.equal((await revise('firstOfficer', 'sync', active.number)).status, 200);
+      const saved = await audit('firstOfficer', { ...actual, leg, previous: revision });
+      assert.equal(saved.status, 200);
+      revision = saved.body.flight.journeys[leg].revision;
+      assert.equal(revision, 2, 'identical values must still be recorded against the new aircraft');
+    }
+    const completed = await finish(revision);
+    assert.equal(completed.status, 200);
+    assert.equal(completed.body.flight.journeys[leg].basis.aircraft, active.aircraft);
+    assert.equal(completed.body.flight.journeys[leg].basis.version, active.number);
+    assert.equal((await audit('ground', { kind: 'journey-receive', leg, revision })).status, 200);
+  }
   const techRoom = (await fetchRoom('/v1/rooms', null, { type: 'b747' })).body;
   const techPath = '/v1/rooms/' + techRoom.id;
   const tech = (role, data) => fetchRoom(techPath, techRoom.invites[role], data);
@@ -249,7 +313,7 @@ try {
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), jpeg);
   }
-  console.log('PASS: private rooms, flight coordination, both handovers, technical categories and room-authorized photo exchange');
+  console.log('PASS: private rooms, flight coordination, handover after load and aircraft revisions, technical categories and protected photos');
 } finally {
   server.close();
 }

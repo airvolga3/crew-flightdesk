@@ -30,8 +30,9 @@ function ofpKey(pack, leg) {
 }
 
 function currentOfpConfirmation(pack, leg, decisions = decisionsFor(pack.type)) {
-  const record = decisions[leg].confirmations.at(-1);
-  return ofpDocument(pack)?.status === 'issued' && record?.key === ofpKey(pack, leg) ? record : null;
+  if (ofpDocument(pack)?.status !== 'issued') return null;
+  const key = ofpKey(pack, leg);
+  return decisions[leg].confirmations.findLast(record => record.key === key) ?? null;
 }
 
 function mayConfirmOfp(model, actor) {

@@ -41,7 +41,10 @@ function migrateAircraftDesignation(type, briefing, trips = [], drafts = []) {
   }
 }
 
-function current(state, index) { return state.versions[index].at(-1); }
+function current(state, index) {
+  const history = state.versions[index];
+  return history.find(pack => pack.number === state.finalizedPackages?.[index]) ?? history.at(-1);
+}
 function cached(state, context) { return state.devices[context.role].legs[context.leg].snapshot; }
 function briefingModel(state, role, leg) {
   const dispatch = role === 'ground';
@@ -71,7 +74,12 @@ function stationDocsIssued(pack) {
 
 function canReleaseOfp(pack) {
   return pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'review-needed') &&
-    (!pack.stationChange || stationDocsIssued(pack));
+    (!pack.stationChange || stationDocsIssued(pack)) &&
+    (pack.aircraft === flightForType(pack.type).original || Boolean(pack.load?.confirmedAt));
+}
+
+function canReleaseReplacementDocs(pack) {
+  return pack.aircraft === flightForType(pack.type).spare && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'withdrawn');
 }
 
 function stationLoadKey(pack) {
@@ -104,29 +112,44 @@ function apply(state, action, context) {
   const { leg, role } = context;
   const latest = current(state, leg);
   if (role === 'ground') {
+    if (state.finalizedPackages?.[leg]) return false;
     const { original, spare } = flightForType(latest.type);
     if (action === 'replace-aircraft' && latest.aircraft === original) {
+      if (leg === 1) state.minute = Math.max(state.minute, timeSinceSix(legs[0].arrive));
       const time = nextTime(state);
       state.versions.forEach((history, index) => {
+        if (index < leg || state.finalizedPackages?.[index]) return;
         const previous = current(state, index);
+        if (previous.aircraft !== original) return;
         const docs = previous.docs.map(doc => {
           return doc.bound ? { ...doc, status: 'withdrawn', at: time } : { ...doc };
         });
         history.push({
           ...previous, number: previous.number + 1, at: time, aircraft: spare, load: null, docs,
-          reason: 'Замена борта на обоих плечах',
+          reason: 'Замена борта на плече ' + (index + 1),
           detail: 'Борт ' + original + ' заменён на ' + spare + '. Документы, выпущенные для прежнего борта, отозваны.',
           loadChange: false, stationChange: null,
         });
       });
       return true;
     }
+    if (action === 'release-replacement-docs' && canReleaseReplacementDocs(latest)) {
+      const time = nextTime(state);
+      const docs = latest.docs.map(doc => {
+        if (doc.id === 'ofp') return { ...doc, status: 'review-needed' };
+        if (!doc.bound) return doc;
+        return { ...doc, version: doc.version + 1, at: time, status: doc.id === 'loadcheck' ? 'pending' : 'issued' };
+      });
+      const revision = docs.find(doc => doc.id === 'loadsheet').version;
+      const load = { revision, mass: latest.cargoMass, source: 'Служба загрузки', confirmedAt: null };
+      state.versions[leg].push({ ...latest, number: latest.number + 1, at: time, docs, load,
+        reason: 'Перевыпущены документы для нового борта',
+        detail: 'Учебные документы выпущены для борта ' + latest.aircraft + '. Остались подтверждение фактической загрузки и выпуск OFP.' });
+      return true;
+    }
     const station = action === 'station-change' && canStartStationChange(latest, leg);
-    if (station || (action === 'load-revision' && !latest.loadChange)) {
-      if (station) {
-        const [hour, minute] = legs[0].arrive.split(':').map(Number);
-        state.minute = Math.max(state.minute, (hour - 6) * 60 + minute);
-      }
+    if (station || (action === 'load-revision' && !latest.loadChange && !canReleaseReplacementDocs(latest))) {
+      if (station) state.minute = Math.max(state.minute, timeSinceSix(legs[0].arrive));
       const time = nextTime(state);
       const oldSheet = latest.docs.find(doc => doc.id === 'loadsheet');
       const revision = oldSheet.version + 1;
@@ -212,4 +235,9 @@ function apply(state, action, context) {
     return true;
   }
   return false;
+}
+
+function timeSinceSix(time) {
+  const [hour, minute] = time.split(':').map(Number);
+  return (hour - 6) * 60 + minute;
 }

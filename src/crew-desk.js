@@ -29,9 +29,12 @@ function journeyContext(model, index = view.leg) {
   const trip = journeyFor(view.type, index);
   const pack = index === view.leg ? model.pack : model.dispatch ? current(activeBriefing(),index) : cached(activeBriefing(),{ role:view.role, leg:index });
   const active = makeBasis(pack,index);
-  const knownOld = !model.dispatch && model.device.online && pack.number !== current(activeBriefing(),index).number;
-  const comparable = Boolean(trip.basis || (!teamSession && !knownOld && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued')));
-  return { trip, pack, active, basis: trip.basis || active, comparable };
+  const latest = current(activeBriefing(), index);
+  const knownOld = !model.dispatch && model.device.online && pack.number !== latest.number;
+  const confirmed = teamSession && !trip.closed && currentOfpConfirmation(latest, index) &&
+    actualAircraftFor(trip, activeBriefing(), index) === latest.aircraft ? makeBasis(latest, index) : null;
+  const comparable = Boolean(confirmed || trip.basis || (!teamSession && !knownOld && ofpDocument(pack).status === 'issued'));
+  return { trip, pack, active, basis: confirmed || trip.basis || active, comparable };
 }
 const reportBasis = context => context.comparable ? context.basis : null;
 
@@ -109,7 +112,11 @@ function airbornePane(model,index) {
     choose('point','Точка маршрута',fixOptions,'Без привязки к точке') + kgInput('fuel','Измеренный остаток, кг','') +
     '</div>' + technicalJournalFields() + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) +
     technicalDictationControls() + submit('Добавить запись') + formMessage + '</form>' : '';
-  const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' class="ops-form"><div class="input-grid">' +
+  const savedAircraft = teamSession && trip.actual.offblock && actualAircraftFor(trip, activeBriefing(), index);
+  const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' data-package="' + pack.number + '" class="ops-form">' +
+    (teamSession ? '<p class="hint">Ввод факта для борта ' + pack.aircraft + ' · пакет ' + ver(pack.number) + '</p>' : '') +
+    (savedAircraft && savedAircraft !== pack.aircraft ? '<p class="hint">В форме сохранён факт по борту ' + savedAircraft + '. Сверьте все значения для нового борта перед сохранением.</p>' : '') +
+    '<div class="input-grid">' +
     actualTimes.map(([key,label]) => utcInput(key,label + ' UTC',trip.actual[key])).join('') +
     actualNumbers.map(([key,label]) => kgInput(key,label,trip.actual[key])).join('') + '</div>' +
     teamFactSubmit('Сохранить фактические данные') + (teamSession ? closeDraft : '') + formMessage + '</form>' :
@@ -167,12 +174,10 @@ function deliverySection(trip, leg) {
     action + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button></div>';
   let control = '';
   if (view.role === 'captain' && !trip.closed) {
-    const pack = current(activeBriefing(), leg);
-    const awaitingOFP = pack.stationChange && !currentOfpConfirmation(pack, leg);
-    control = '<p class="hint">Для передачи нужны подтверждённый OFP, четыре времени движения и топливо на взлёте и посадке. Передача фиксирует итог этого плеча.</p>' +
+    const block = journeyHandoverBlock(trip, activeBriefing(), leg, decisionsFor(view.type));
+    control = '<p class="hint">' + (block || 'Передача фиксирует итог этого плеча.') + '</p>' +
       (pending ? '<p class="hint">Подождите отправки записей с этого устройства.</p>' : '') +
-      (awaitingOFP ? '<p class="hint">Подтвердите OFP после изменения загрузки.</p>' : '') +
-      withAction('deliver', 'Передать плечо в ЦУП', pending || awaitingOFP || !teamSession.journalReady || !teamCanWrite());
+      withAction('deliver', 'Передать плечо в ЦУП', pending || Boolean(block) || !teamSession.journalReady || !teamCanWrite());
   } else if (view.role === 'ground' && trip.closed && !trip.receipt) {
     control = withAction('receive', 'Подтвердить получение в ЦУП', !teamCanWrite());
   }
