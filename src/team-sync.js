@@ -49,7 +49,7 @@ function teamDialogBody() {
       (teamPortal ? '<p class="hint">Общие учебные рейсы открываются на закрытой странице Sites.</p>' +
         '<a class="action download" href="' + teamPortal + '">Открыть командную версию</a>' :
         '<p class="hint">Откройте веб-версию с подключённым сервером синхронизации.</p>') :
-      '<p class="hint">Общие данные учебного рейса · брифинг, бортжурнал и передача итогов в ЦУП. ' +
+      '<p class="hint">Общие данные учебного рейса · график, брифинг, заправка, бортжурнал и передача итогов в ЦУП. ' +
       'Локальные записи не переносятся в новую комнату.</p>' +
       '<button class="action primary" type="button" data-team-create>Создать комнату · ' + flightLabel(view.flightId) + '</button>' +
       '<form class="ops-form" id="team-join"><label>Персональная ссылка<input name="invite" type="text" required autocapitalize="off" autocomplete="off"></label>' +
@@ -93,6 +93,7 @@ function teamFormDrafts() {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
       journal: form.dataset.form === 'journal' ? form : null,
+      expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
   });
 }
@@ -106,6 +107,8 @@ function restoreTeamFormDrafts(drafts) {
       form = draft.journal;
     }
     form.dataset.unsaved = '';
+    const parent = form.closest('details[data-operational-draft]');
+    if (parent && draft.expanded) parent.open = true;
     if (draft.revision !== undefined && (form.dataset.revision !== draft.revision ||
         (draft.package !== undefined && form.dataset.package !== draft.package))) {
       form.dataset.revision = draft.revision;
@@ -124,16 +127,17 @@ function restoreTeamFormDrafts(drafts) {
 
 function updateTeamView() {
   const drafts = teamFormDrafts();
-  const fuel = document.querySelector('[data-form="fuel-request"]');
-  const draft = fuel ? new FormData(fuel) : null;
+  const openDuty = [...document.querySelectorAll('.duty-crew[open]')].map(item => item.closest('[data-duty-step]').dataset.dutyStep);
   const assignment = byId('assign-pilot-duties')?.elements.pilot;
   const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
     assignment.value : null;
-  if (['briefing', 'preparation', 'airborne', 'review'].includes(view.phase)) {
+  if (['schedule', 'briefing', 'preparation', 'airborne', 'review'].includes(view.phase)) {
     render();
     restoreTeamFormDrafts(drafts);
-    const nextFuel = document.querySelector('[data-form="fuel-request"]');
-    if (draft && nextFuel) for (const [field, value] of draft) nextFuel.elements[field].value = value;
+    for (const key of openDuty) {
+      const details = document.querySelector('[data-duty-step="' + key + '"] .duty-crew');
+      if (details) details.open = true;
+    }
     if (tentative !== null && byId('assign-pilot-duties')) byId('assign-pilot-duties').elements.pilot.value = tentative;
   } else renderTeamStatus();
   const dialog = byId('document-dialog');

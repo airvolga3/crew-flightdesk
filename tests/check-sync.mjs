@@ -34,6 +34,69 @@ try {
   const preflight = await fetch(root + roomPath, { method: 'OPTIONS', headers: { origin: 'https://airvolga3.github.io' } });
   assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://airvolga3.github.io');
 
+  const checkin = (id, action = 'mark', previous = null) => ({ kind: 'duty-checkin', id, action, previous });
+  assert.equal((await send('ground', checkin('report'))).status, 409);
+  assert.equal((await send('tech1', checkin('report'))).status, 409);
+  assert.equal((await send('navigator', checkin('unknown-step'))).status, 409);
+  const marks = await Promise.all([send('captain', checkin('report')), send('navigator', checkin('report'))]);
+  assert.deepEqual(marks.map(mark => mark.status), [200, 200]);
+  const reports = (await read('ground')).body.flight.duty.report;
+  assert.ok(reports.captain && reports.navigator);
+  assert.equal((await send('captain', checkin('report', 'undo', 'wrong-time'))).status, 409);
+  assert.equal((await send('captain', checkin('report', 'undo', reports.captain))).status, 200);
+  assert.ok((await read('ground')).body.flight.duty.report.navigator);
+  assert.equal((await read('ground')).body.flight.duty.report.captain, undefined);
+
+  const fuelRoom = (await fetchRoom('/v1/rooms', null, { type: 'b747' })).body;
+  const fuel = (role, data) => fetchRoom('/v1/rooms/' + fuelRoom.id, fuelRoom.invites[role], data);
+  const activeFuelPack = fuelRoom.flight.briefing.versions[0][0];
+  const fuelAction = (kind, previous, data = {}) => ({ kind, leg: 0, previous, ...data });
+  const fuelValues = { onBoard: 24000, extra: 500, reason: 'Учебный запас по погоде' };
+  const issue = fuelAction('fuel-submit', 0, { source: ofpKey(activeFuelPack, 0), values: fuelValues });
+  assert.equal((await fuel('ground', issue)).status, 409);
+  assert.equal((await fuel('firstOfficer', { ...issue, values: { ...fuelValues, reason: '' } })).status, 409);
+  const sentFuel = await fuel('firstOfficer', issue);
+  assert.equal(sentFuel.status, 200);
+  const fuelOrder = sentFuel.body.flight.journeys[0].fuelOrders[0];
+  assert.equal(fuelOrder.uplift, fuelOrder.block + 500 - 24000);
+  assert.equal(fuelOrder.aircraft, activeFuelPack.aircraft);
+  assert.equal((await fuel('firstOfficer', issue)).status, 409);
+  assert.equal((await fuel('ground', fuelAction('fuel-deliver', 1, { values: { amount: 26500, receipt: 'DEMO-1' } }))).status, 409);
+  assert.equal((await fuel('captain', fuelAction('fuel-receive', 1))).status, 409);
+  assert.equal((await fuel('ground', fuelAction('fuel-receive', 1))).status, 200);
+  assert.equal((await fuel('ground', fuelAction('fuel-deliver', 1, { values: { amount: 26500, receipt: 'DEMO-1' } }))).status, 200);
+  assert.equal((await fuel('ground', fuelAction('fuel-verify', 1))).status, 409);
+  assert.equal((await fuel('captain', fuelAction('fuel-verify', 1))).status, 200);
+  const delivered = (await fuel('ground')).body.flight.journeys[0].fuelOrders[0];
+  assert.equal(delivered.delivery.amount, 26500);
+  assert.equal(delivered.verification.actor, 'captain');
+  assert.equal((await fuel('ground', { kind: 'briefing', leg: 0, action: 'load-revision', package: 1 })).status, 200);
+  assert.equal((await fuel('captain', { ...issue, previous: 1, values: { ...fuelValues, onBoard: 25000 } })).status, 409);
+  assert.equal((await fuel('ground', fuelAction('fuel-receive', 1))).status, 409);
+  assert.equal((await fuel('ground')).body.flight.journeys[1].fuelOrders.length, 0);
+
+  const routeRoom = (await fetchRoom('/v1/rooms', null, { type: 'b747' })).body;
+  const route = (role, data) => fetchRoom('/v1/rooms/' + routeRoom.id, routeRoom.invites[role], data);
+  const routePack = routeRoom.flight.briefing.versions[1][0];
+  const suggestion = { kind: 'route-suggest', leg: 1, previous: 0, source: ofpKey(routePack, 1), option: 'north', note: 'Учебное закрытие зоны' };
+  assert.equal((await route('captain', suggestion)).status, 409);
+  assert.equal((await route('ground', { ...suggestion, option: 'draft' })).status, 409);
+  const proposed = await route('ground', suggestion);
+  assert.equal(proposed.status, 200);
+  const decision = { kind: 'route-decide', leg: 1, previous: 1, decision: 'consider', note: 'Проверить с ЦУП' };
+  assert.equal((await route('firstOfficer', decision)).status, 409);
+  assert.equal((await route('captain', decision)).status, 200);
+  const recorded = (await route('ground')).body.flight;
+  const proposedRoute = recorded.journeys[1].routeProposals[0];
+  assert.equal(proposedRoute.option, 'north');
+  assert.equal(proposedRoute.response.decision, 'consider');
+  assert.ok(proposedRoute.estimate.nm > 0);
+  assert.deepEqual(recorded.briefing.versions, routeRoom.flight.briefing.versions);
+  assert.equal(recorded.journeys[0].routeProposals.length, 0);
+  assert.equal((await route('ground', { ...suggestion, previous: 1, option: 'south' })).status, 200);
+  assert.equal((await route('ground', { kind: 'briefing', leg: 1, action: 'replace-aircraft', package: 1 })).status, 200);
+  assert.equal((await route('captain', { ...decision, previous: 2 })).status, 409);
+
   assert.equal((await send('firstOfficer', { kind: 'assignment', leg: 0, pf: 'captain', previous: 0 })).status, 409);
   assert.equal((await send('captain', { kind: 'assignment', leg: 0, pf: 'firstOfficer', previous: 0 })).status, 200);
   assert.equal((await send('captain', { kind: 'assignment', leg: 1, pf: 'captain', previous: 0 })).status, 200);
@@ -313,7 +376,7 @@ try {
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(Buffer.from(await response.arrayBuffer()), jpeg);
   }
-  console.log('PASS: private rooms, flight coordination, handover after load and aircraft revisions, technical categories and protected photos');
+  console.log('PASS: private rooms, shared check-ins, fuel approvals, route proposals, revision guards, handovers and protected photos');
 } finally {
   server.close();
 }

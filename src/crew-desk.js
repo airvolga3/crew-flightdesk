@@ -52,10 +52,8 @@ function planUsable(model, pack) {
 }
 
 function preparationPane(model, index) {
-  const { pack } = journeyContext(model,index);
-  const trip = journeys[view.type][index];
-  const basis = trip.basis || makeBasis(pack,index);
-  const target = fuelRequest(basis,trip.request);
+  const { pack, trip } = journeyContext(model,index);
+  const basis = teamSession ? makeBasis(pack,index) : trip.basis || makeBasis(pack,index);
   const leg = legs[index];
   const initialDraftAllowed = trip.basis || planUsable(model,pack);
   const planNotice = !initialDraftAllowed ? notice('Ожидается выпущенный OFP',
@@ -65,7 +63,12 @@ function preparationPane(model, index) {
     '<dl class="facts"><div><dt>Задача</dt><dd>' + leg.purpose + '</dd></div><div><dt>От колодок UTC</dt><dd>' +
     leg.depart + '</dd></div><div><dt>Борт и план</dt><dd>' + basis.aircraft + ' · пакет v' + basis.version +
     '</dd></div></dl>' + planNotice + preparationChecklist(model, index) +
-    '<h3 id="fuel-request-heading">Топливная заявка по OFP</h3>' +
+    (teamSession ? teamFuelSection(model, index, trip) : localFuelSection(model, trip, basis, initialDraftAllowed));
+}
+
+function localFuelSection(model, trip, basis, initialDraftAllowed) {
+  const target = fuelRequest(basis, trip.request);
+  return '<h3 id="fuel-request-heading">Топливная заявка по OFP</h3>' +
     fields([['Плановое топливо на стоянке',kg(basis.block)],['Дополнительно по заявке',trip.request.extra == null ? '—' : kg(target.extra)],
       ['Требуемый остаток после заправки',kg(target.target)],['Топливо на борту до заправки',trip.request.onBoard == null ? '—' : kg(trip.request.onBoard)],
       ['К заправке по введённым данным',target.uplift == null ? 'Ожидается замер до заправки' : kg(target.uplift)],
@@ -259,6 +262,14 @@ document.addEventListener('submit',async event => {
   const kind = form.dataset.form;
   if (!kind) return;
   event.preventDefault();
+  if (kind === 'operational-fuel-submit' || kind === 'operational-fuel-deliver') {
+    if (!writing && !form.querySelector('button[type=submit]').disabled) await saveTeamFuelForm(form);
+    return;
+  }
+  if (kind === 'route-suggest' || kind === 'route-decide') {
+    if (!writing && !form.querySelector('button[type=submit]').disabled) await saveRouteProposalForm(form);
+    return;
+  }
   const model = details();
   if (writing || !canWrite(model)) return;
   const { trip: shownTrip, pack } = journeyContext(model);
@@ -366,7 +377,7 @@ function reportHtml(model) {
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
       (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
-      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) +
+      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) + fuelOrderReport(trip, current(activeBriefing(), i), i) + routeProposalReport(trip) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
       '<h3>Опись приложений</h3>' + (originals ? '<ul>' + originals + '</ul>' : '<p>Вложений пока нет.</p>') +
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
@@ -378,7 +389,7 @@ function reportHtml(model) {
     '.technical-photo{margin:8px 0}.technical-photo img{max-width:100%;max-height:300px}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
     '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
-    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + (teamSession ? '' : dutyReport(dutySchedule(view.type))) + sections + '</body></html>';
+    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + dutyReport(dutySchedule(view.type), view.type) + sections + '</body></html>';
 }
 
 let attachmentUrl = null;

@@ -160,6 +160,7 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
+    (teamSession ? dutyReadinessSection(pack.type, view.leg) + fuelOrderPreview(view.leg, model) + routeProposalSection(model, view.leg) : '') +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +

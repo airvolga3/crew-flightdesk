@@ -19,14 +19,26 @@ async function bytesDigest(bytes) {
 
 function createSharedFlight(type) {
   return { type, briefing: createState(type), decisions: legs.map(newBriefingDecision), checks: legs.map(() => ({})),
-    journeys: legs.map(newSharedJourney) };
+    duty: {}, journeys: legs.map(newSharedJourney) };
 }
 
 function applySharedOperation(room, role, op, at) {
   const { type, briefing, decisions, checks } = room;
+  if (op.kind === 'duty-checkin') {
+    if (typeof op.id !== 'string' || (room.duty[op.id]?.[role] ?? null) !== op.previous) return false;
+    return applyDutyCheckin(type, role, op.id, op.action, at, room.duty);
+  }
   const { leg } = op;
   if (!Number.isInteger(leg) || !legs[leg] || (role !== 'ground' && !briefing.devices[role])) return false;
   if (technicalOperations.has(op.kind)) return applyTechnicalOperation(briefing, room.journeys[leg], role, op, at);
+  if (fuelOperations.has(op.kind)) {
+    try { return applyFuelOperation(room, role, op, at); }
+    catch (error) { return { error: error.message }; }
+  }
+  if (routeProposalOperations.has(op.kind)) {
+    try { return applyRouteProposal(room, role, op, at); }
+    catch (error) { return { error: error.message }; }
+  }
   if (journeyOperations.has(op.kind)) {
     try { return applyJourneyOperation(room, role, op, at); }
     catch (error) { return { error: error.message }; }
@@ -54,9 +66,13 @@ function applySharedOperation(room, role, op, at) {
 function readRoomState(row) {
   const flight = JSON.parse(row.state);
   flight.journeys ??= legs.map(newSharedJourney);
+  flight.duty ??= {};
   // Recover the published historical package even in rooms closed before leg-scoped replacement existed.
   const { briefing } = flight;
-  flight.journeys.forEach(({ closed, basis }, leg) => {
+  flight.journeys.forEach((trip, leg) => {
+    trip.fuelOrders ??= [];
+    trip.routeProposals ??= [];
+    const { closed, basis } = trip;
     if (!closed || !basis) return;
     const pack = briefing.versions[leg].find(item => item.number === basis.version && item.aircraft === basis.aircraft);
     if (!pack) return;

@@ -2030,6 +2030,29 @@ function fuelRequest(basis, request) {
   return { target, extra, uplift: request.onBoard == null ? null : Math.max(0, target - request.onBoard) };
 }
 
+function readFuelOrderRequest(values) {
+  const onBoard = readFuelOrderKg(values.onBoard);
+  const extra = readFuelOrderKg(values.extra) ?? 0;
+  const reason = typeof values.reason === 'string' ? cleanNote(values.reason, 500) : '';
+  if (onBoard == null) throw new Error('Укажите остаток топлива на борту до заправки.');
+  if (extra && !reason) throw new Error('Внесите обоснование дополнительного топлива.');
+  return { onBoard, extra, reason };
+}
+
+function readFuelDelivery(values) {
+  const amount = readFuelOrderKg(values?.amount);
+  const receipt = typeof values?.receipt === 'string' ? cleanNote(values.receipt, 64) : '';
+  if (amount == null || !receipt) throw new Error('Укажите фактически выданные килограммы и номер учебного чека.');
+  return { amount, receipt };
+}
+
+function readFuelOrderKg(value) {
+  if (value != null && typeof value !== 'number' && typeof value !== 'string') throw new Error('Укажите массу топлива в кг.');
+  const amount = readKilograms(typeof value === 'string' ? value.trim() : value);
+  if (amount > 1000000) throw new Error('Проверьте введённую массу топлива в кг.');
+  return amount;
+}
+
 function metric(id, label, unit, planned, actual) {
   return { id, label, unit, planned: planned ?? null, actual, delta: planned == null || actual == null ? null :
     unit === 'utc' ? minutesBetween(planned, actual) : actual - planned };
@@ -2187,11 +2210,10 @@ function dutyStepKey(row) {
   return row.record ? row.id + '-' + (row.record.leg + 1) : row.id;
 }
 
-function applyDutyCheckin(type, role, key, action, at) {
+function applyDutyCheckin(type, role, key, action, at, steps = dutyCheckins[type]) {
   if (!fleet[type]?.flight?.some(member => member.id === role)) return false;
   const valid = dutySchedule(type).groups.some(group => group.rows.some(row => dutyStepKey(row) === key));
   if (!valid) return false;
-  const steps = dutyCheckins[type];
   if (action === 'mark' && !steps[key]?.[role]) {
     (steps[key] ??= {})[role] = at;
     return true;
@@ -2281,7 +2303,7 @@ function dutySchedule(type) {
 function dutyActual(type, row) {
   if (!row.record) return null;
   const { leg, field } = row.record;
-  const at = journeys[type][leg].actual[field];
+  const at = journeyFor(type, leg).actual[field];
   if (!at) return null;
   const offset = minutesBetween(demoISO + 'T' + row.from, at);
   const when = at.slice(0, 10) === demoISO ? at.slice(11, 16) : shortUTC(at);
@@ -2292,9 +2314,13 @@ function dutyCheckinTime(value) {
   return shortUTC(value) + ' UTC';
 }
 
+function dutyMarksFor(type) {
+  return sharedFlight?.type === type ? sharedFlight.duty ?? {} : dutyCheckins[type];
+}
+
 function dutyProgress(type, steps, own) {
   const members = fleet[type].flight;
-  const marks = dutyCheckins[type];
+  const marks = dutyMarksFor(type);
   const checked = row => own ? Boolean(marks[dutyStepKey(row)]?.[view.role]) :
     members.every(member => marks[dutyStepKey(row)]?.[member.id]);
   const count = steps.filter(checked).length;
@@ -2309,13 +2335,13 @@ function dutyProgress(type, steps, own) {
 
 function dutyCheckControls(type, row, own, showTeam) {
   const key = dutyStepKey(row);
-  const marks = dutyCheckins[type][key] ?? {};
+  const marks = dutyMarksFor(type)[key] ?? {};
   const members = fleet[type].flight;
   const total = members.filter(member => marks[member.id]).length;
   const stamp = own && marks[view.role];
   const phaseLabel = row.record ? row.label + ', плечо ' + (row.record.leg + 1) : row.label;
   const control = (action, label) => '<button type="button" class="action duty-check-button" data-duty-check="' +
-    action + '" aria-label="' + label + ' · ' + phaseLabel + '"' + (storageReady ? '' : ' disabled') + '>' + label + '</button>';
+    action + '" aria-label="' + label + ' · ' + phaseLabel + '"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>' + label + '</button>';
   const personal = own ? stamp ?
     '<div class="duty-personal"><span class="duty-checked">✓ Моя отметка · ' + dutyCheckinTime(stamp) + '</span>' +
     control('undo', 'Снять отметку') + '</div>' :
@@ -2343,13 +2369,14 @@ function dutyPane(model) {
     '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>Сумма двух плеч</span></div></dl>' +
     dutyProgress(type, steps, own) +
     '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. ' +
-    (own ? 'Отмечайтесь после каждого шага. Фиксируется время нажатия. ' : '') +
+    (own ? 'Отмечайтесь после каждого шага. Фиксируется время отметки. ' : '') +
+    (teamSession ? (teamSession.connected ? 'Отметки видны участникам общего рейса. ' : 'Показаны сохранённые отметки. Для новой отметки нужна связь. ') : '') +
     'Фактические времена полёта берутся из бортжурнала.</p>' +
     plan.groups.map(group => '<section class="duty-group"><h3>' + group.title + '</h3><ol class="duty-timeline">' +
       group.rows.map(row => {
         const actual = dutyActual(type, row);
         const key = dutyStepKey(row);
-        const marks = dutyCheckins[type][key] ?? {};
+        const marks = dutyMarksFor(type)[key] ?? {};
         const marked = own ? marks[view.role] : fleet[type].flight.every(member => marks[member.id]);
         return '<li class="' + (marked ? 'duty-is-checked' : '') + '" data-duty-event="' + row.id +
           '" data-duty-step="' + key + '"><span class="duty-time numeric">' + dutyWindow(row.from, row.to) +
@@ -2367,6 +2394,16 @@ function changeDutyCheckin(control) {
   const row = control.closest('[data-duty-step]');
   const key = row.dataset.dutyStep;
   const action = control.dataset.dutyCheck;
+  if (teamSession) {
+    if (!teamCanWrite()) return;
+    const previous = dutyMarksFor(view.type)[key]?.[view.role] ?? null;
+    control.disabled = true;
+    void sendTeamOperation({ kind: 'duty-checkin', id: key, action, previous }).finally(() => {
+      const currentButton = document.querySelector('[data-duty-step="' + key + '"] button[data-duty-check]');
+      if (currentButton) { currentButton.disabled = !teamCanWrite(); currentButton.focus({ preventScroll: true }); }
+    });
+    return;
+  }
   if (!applyDutyCheckin(view.type, view.role, key, action, new Date().toISOString())) return;
 
   const expanded = [...document.querySelectorAll('.duty-crew[open]')]
@@ -2381,11 +2418,29 @@ function changeDutyCheckin(control) {
   void persistCrew();
 }
 
-function dutyReport(plan) {
+function dutyReadinessSection(type, index) {
+  const keys = index === 0 ? ['report', 'medical', 'briefing', 'prepare'] : ['turnaround', 'briefing-leg2', 'ready-leg2'];
+  const labels = Object.fromEntries(dutySchedule(type).groups.flatMap(group => group.rows).map(row => [dutyStepKey(row), row.label]));
+  const marks = dutyMarksFor(type);
+  const crew = fleet[type].flight;
+  const rows = keys.map(key => {
+    const pending = crew.filter(member => !marks[key]?.[member.id]);
+    return [labels[key], (crew.length - pending.length) + ' из ' + crew.length,
+      pending.length ? pending.map(member => escapeText(memberName(type, member.id))).join(', ') : 'Все отметились'];
+  });
+  return '<section class="briefing-decision" aria-label="Готовность по графику"><h3>Готовность по графику</h3>' +
+    table(['Этап', 'Отметились', 'Ожидаются'], rows, 'Отметки лётного экипажа') + '</section>';
+}
+
+function dutyReport(plan, type) {
+  const marks = type ? dutyMarksFor(type) : null;
   return '<section><h2>График лётного экипажа · UTC</h2><p>Плановое рабочее время ' + dutyDuration(plan.duration) +
     ' · ' + dutyWindow(plan.report, plan.finish) + ' UTC</p>' +
-    table(['UTC по плану', 'Этап', 'Где и что предусмотрено'],
-      plan.groups.flatMap(group => group.rows.map(row => [dutyWindow(row.from, row.to), row.label, row.detail])),
+    table(['UTC по плану', 'Этап', 'Где и что предусмотрено', ...(marks ? ['Отметки экипажа'] : [])],
+      plan.groups.flatMap(group => group.rows.map(row => [dutyWindow(row.from, row.to), row.label, row.detail, ...(marks ? [
+        fleet[type].flight.filter(member => marks[dutyStepKey(row)]?.[member.id]).map(member =>
+          escapeText(memberName(type, member.id)) + ' · ' + dutyCheckinTime(marks[dutyStepKey(row)][member.id])).join('<br>') || '—',
+      ] : [])])),
       'От явки до передачи итогов') + '</section>';
 }
 
@@ -2949,10 +3004,8 @@ function planUsable(model, pack) {
 }
 
 function preparationPane(model, index) {
-  const { pack } = journeyContext(model,index);
-  const trip = journeys[view.type][index];
-  const basis = trip.basis || makeBasis(pack,index);
-  const target = fuelRequest(basis,trip.request);
+  const { pack, trip } = journeyContext(model,index);
+  const basis = teamSession ? makeBasis(pack,index) : trip.basis || makeBasis(pack,index);
   const leg = legs[index];
   const initialDraftAllowed = trip.basis || planUsable(model,pack);
   const planNotice = !initialDraftAllowed ? notice('Ожидается выпущенный OFP',
@@ -2962,7 +3015,12 @@ function preparationPane(model, index) {
     '<dl class="facts"><div><dt>Задача</dt><dd>' + leg.purpose + '</dd></div><div><dt>От колодок UTC</dt><dd>' +
     leg.depart + '</dd></div><div><dt>Борт и план</dt><dd>' + basis.aircraft + ' · пакет v' + basis.version +
     '</dd></div></dl>' + planNotice + preparationChecklist(model, index) +
-    '<h3 id="fuel-request-heading">Топливная заявка по OFP</h3>' +
+    (teamSession ? teamFuelSection(model, index, trip) : localFuelSection(model, trip, basis, initialDraftAllowed));
+}
+
+function localFuelSection(model, trip, basis, initialDraftAllowed) {
+  const target = fuelRequest(basis, trip.request);
+  return '<h3 id="fuel-request-heading">Топливная заявка по OFP</h3>' +
     fields([['Плановое топливо на стоянке',kg(basis.block)],['Дополнительно по заявке',trip.request.extra == null ? '—' : kg(target.extra)],
       ['Требуемый остаток после заправки',kg(target.target)],['Топливо на борту до заправки',trip.request.onBoard == null ? '—' : kg(trip.request.onBoard)],
       ['К заправке по введённым данным',target.uplift == null ? 'Ожидается замер до заправки' : kg(target.uplift)],
@@ -3156,6 +3214,14 @@ document.addEventListener('submit',async event => {
   const kind = form.dataset.form;
   if (!kind) return;
   event.preventDefault();
+  if (kind === 'operational-fuel-submit' || kind === 'operational-fuel-deliver') {
+    if (!writing && !form.querySelector('button[type=submit]').disabled) await saveTeamFuelForm(form);
+    return;
+  }
+  if (kind === 'route-suggest' || kind === 'route-decide') {
+    if (!writing && !form.querySelector('button[type=submit]').disabled) await saveRouteProposalForm(form);
+    return;
+  }
   const model = details();
   if (writing || !canWrite(model)) return;
   const { trip: shownTrip, pack } = journeyContext(model);
@@ -3263,7 +3329,7 @@ function reportHtml(model) {
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
       (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
-      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) +
+      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) + fuelOrderReport(trip, current(activeBriefing(), i), i) + routeProposalReport(trip) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
       '<h3>Опись приложений</h3>' + (originals ? '<ul>' + originals + '</ul>' : '<p>Вложений пока нет.</p>') +
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
@@ -3275,7 +3341,7 @@ function reportHtml(model) {
     '.technical-photo{margin:8px 0}.technical-photo img{max-width:100%;max-height:300px}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
     '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
-    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + (teamSession ? '' : dutyReport(dutySchedule(view.type))) + sections + '</body></html>';
+    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + dutyReport(dutySchedule(view.type), view.type) + sections + '</body></html>';
 }
 
 let attachmentUrl = null;
@@ -3373,6 +3439,125 @@ document.addEventListener('click',async event => {
     writing = false;
     render();
   }
+});
+
+function fuelOrderStatus(order, currentSource) {
+  if (!order) return 'Заявка не отправлена';
+  if (order.source !== currentSource) return 'Заявка по прежнему пакету';
+  if (order.verification) return 'Экипаж сверил заправку';
+  if (order.delivery) return 'Факт заправки внесён';
+  if (order.received) return 'ЦУП принял заявку';
+  return 'Ожидается приёмка ЦУП';
+}
+
+function fuelOrderPreview(index, model) {
+  const order = journeyFor(view.type, index).fuelOrders?.at(-1);
+  const pack = model.latest;
+  return '<div class="duty-preview"><span>Заправка · <strong>' + fuelOrderStatus(order, ofpKey(pack, index)) + '</strong></span>' +
+    '<button type="button" class="action" data-phase="preparation">Открыть топливную заявку</button></div>';
+}
+
+function fuelOrderStamps(order, type) {
+  return [['Экипаж отправил', order.submitted], ['ЦУП принял', order.received],
+    ['ЦУП внёс данные чека', order.delivery], ['Экипаж сверил', order.verification]]
+    .filter(([, stamp]) => stamp).map(([label, stamp]) =>
+      label + ' · ' + escapeText(memberLabel(type, stamp.actor)) + ' · ' + shortUTC(stamp.at) + ' UTC');
+}
+
+function fuelOrderReport(trip, pack, index) {
+  if (!trip.fuelOrders?.length) return '';
+  const source = ofpKey(pack, index);
+  const last = trip.fuelOrders.at(-1);
+  const rows = trip.fuelOrders.map(order => ['№ ' + order.number + ' · ' + order.aircraft + ' · пакет v' + order.package + ' · OFP ред. ' + order.ofp,
+    kg(order.uplift), order.delivery ? kg(order.delivery.amount) + ' · чек ' + escapeText(order.delivery.receipt) : '—',
+    (order === last ? fuelOrderStatus(order, source) : 'Заменена новой заявкой') + '<br>' + fuelOrderStamps(order, pack.type).join('<br>')]);
+  return '<h3>Топливные заявки</h3>' + table(['Заявка', 'К заправке', 'Выдано', 'Статус и отметки UTC'], rows, 'История заправки');
+}
+
+function teamFuelSection(model, index, trip) {
+  const pack = model.latest;
+  const order = trip.fuelOrders?.at(-1);
+  const source = ofpKey(pack, index);
+  const stale = Boolean(order && order.source !== source);
+  const pilot = pilotRoles.includes(view.role);
+  const available = storageReady && teamCanWrite() && !trip.closed;
+  const action = (kind, label) => '<button type="button" class="action primary" data-fuel-action="' + kind +
+    '" data-fuel-number="' + order.number + '"' + (available ? '' : ' disabled') + '>' + label + '</button>';
+  const form = (kind, body, label) => '<form class="ops-form" data-team-draft data-form="operational-fuel-' + kind +
+    '" data-revision="' + (order?.number ?? 0) + '" data-package="' + pack.number + '">' + body +
+    (available ? submit(label) : '<button type="submit" class="action primary" disabled>' + label + '</button>') + closeDraft + formMessage + '</form>';
+
+  let controls = '';
+  if (!trip.closed && order && !stale) {
+    if (model.dispatch && !order.received) controls = action('fuel-receive', 'Принять заявку в ЦУП');
+    if (model.dispatch && order.received && !order.delivery) {
+      controls = form('deliver', '<div class="input-grid">' + kgInput('amount', 'Выдано по чеку, кг', '') +
+        input('receipt', 'Номер учебного чека', '', 'text', 'required maxlength="64"') + '</div>', 'Внести факт заправки');
+    }
+    if (pilot && order.delivery && !order.verification && !model.old && !model.loadUpdate) controls = action('fuel-verify', 'Сверил заправку');
+  }
+  if (!trip.closed && pilot) {
+    const editable = planUsable(model, model.pack) && !model.loadUpdate;
+    const previous = editable && order && !stale ? order : {};
+    const request = editable ? form('submit', '<div class="input-grid">' +
+      kgInput('onBoard', 'Остаток до заправки, кг', previous.onBoard) + kgInput('extra', 'Дополнительное топливо, кг', previous.extra) + '</div>' +
+      textarea('reason', 'Обоснование дополнительного топлива', previous.reason, 500),
+      order ? 'Отправить новую редакцию заявки' : 'Отправить заявку в ЦУП') :
+      '<p class="hint">Для заявки синхронизируйте действующий пакет с выпущенным OFP.</p>';
+    controls += order && !stale && editable ? '<details data-operational-draft><summary>Обновить топливную заявку</summary>' + request + '</details>' : request;
+  }
+
+  const ordered = order ? [
+    ['Борт и план заявки', order.aircraft + ' · пакет v' + order.package + ' · OFP ред. ' + order.ofp],
+    ['План на стоянке', kg(order.block)], ['Остаток до заправки', kg(order.onBoard)],
+    ['Дополнительно', kg(order.extra) + (order.reason ? ' · ' + escapeText(order.reason) : '')],
+    ['Требуемый остаток', kg(order.target)], ['К заправке', kg(order.uplift)],
+  ] : [['План на стоянке', kg(fuelPlan(pack.type, index).block)]];
+  if (order?.delivery) {
+    const delta = order.delivery.amount - order.uplift;
+    ordered.push(['Выдано по чеку', kg(order.delivery.amount) + ' · ' + escapeText(order.delivery.receipt)],
+      ['Выдано минус заявлено', (delta > 0 ? '+' : '') + kg(delta)]);
+  }
+  const status = '<strong>' + fuelOrderStatus(order, source) + '</strong>' +
+    (stale ? '<p class="hint">Для действующего пакета нужна новая заявка.</p>' : '');
+  return '<section class="briefing-decision" aria-labelledby="fuel-request-heading"><h3 id="fuel-request-heading">Топливная заявка по OFP</h3>' +
+    status + fields(ordered, 'Заправка перед вылетом') +
+    (order ? '<ol class="timeline">' + fuelOrderStamps(order, pack.type).map(text => '<li>' + text + '</li>').join('') + '</ol>' : '') +
+    (!teamSession.connected ? '<p class="hint">Показана последняя сохранённая копия. Для обновления нужна связь.</p>' : '') +
+    controls + (trip.fuelOrders?.length > 1 ? '<details><summary>История заявок</summary>' + fuelOrderReport(trip, pack, index) + '</details>' : '') + '</section>';
+}
+
+async function saveTeamFuelForm(form) {
+  const session = teamSession;
+  if (!session || !teamCanWrite()) return;
+  const leg = view.leg;
+  const model = details();
+  const order = journeyFor(view.type, leg).fuelOrders?.at(-1);
+  const previous = Number(form.dataset.revision);
+  const delivery = form.dataset.form === 'operational-fuel-deliver';
+  const button = form.querySelector('button[type=submit]');
+  try {
+    if (previous !== (order?.number ?? 0) || Number(form.dataset.package) !== model.latest.number) {
+      throw new Error('Откройте свежие общие данные перед сохранением.');
+    }
+    const formValues = Object.fromEntries(new FormData(form));
+    const values = delivery ? readFuelDelivery(formValues) : readFuelOrderRequest(formValues);
+    const kind = delivery ? 'fuel-deliver' : 'fuel-submit';
+    button.disabled = true;
+    await sendTeamOperation({ kind, leg, previous, values, source: ofpKey(model.latest, leg) }, {
+      onSuccess() { delete form.dataset.unsaved; },
+    });
+  } catch (error) {
+    badgeStatus(form, error.message);
+  } finally { if (button.isConnected) button.disabled = !teamCanWrite(); }
+}
+
+document.addEventListener('click', async event => {
+  const control = event.target.closest('button[data-fuel-action]');
+  if (!control || !teamSession || !teamCanWrite()) return;
+  control.disabled = true;
+  try { await sendTeamOperation({ kind: control.dataset.fuelAction, leg: view.leg, previous: Number(control.dataset.fuelNumber) }); }
+  finally { if (control.isConnected) control.disabled = !teamCanWrite(); }
 });
 
 const routeCameras = new Map();
@@ -3578,7 +3763,7 @@ function plannerSection(model) {
   const copyAction = isDraft ? plannerButton('add', 'Добавить точку', 'aria-pressed="' + plannerView.adding + '"') :
     replacesDraft ? plannerButton('confirm-copy', 'Заменить точки черновика…') :
       plannerButton('copy', 'Взять за основу черновика');
-  return stale + publishedStatus +
+  return stale + publishedStatus + routeProposalSection(model, view.leg, true, active.id) +
     '<div class="planner-intro"><p class="hint">Учебные маршруты между теми же аэродромами. Расчёт времени и расхода использует одинаковую путевую скорость и часовой расход для всех линий.</p>' +
     plannerButton('zone', draft.closed ? 'Учебная зона закрыта' : 'Учебная зона открыта', 'aria-pressed="' + draft.closed + '"') + '</div>' +
     '<div class="planner-variants" role="group" aria-label="Сравнение маршрутов">' + cards + '</div>' +
@@ -3792,6 +3977,77 @@ document.addEventListener('submit', event => {
   refreshPlanner();
 });
 
+const routeDecisionLabels = { consider: 'Принял к проработке', decline: 'Отклонил' };
+
+function routeProposalResponse(proposal) {
+  const { response } = proposal;
+  return response ? 'КВС ' + routeDecisionLabels[response.decision].toLowerCase() + ' · ' + shortUTC(response.at) + ' UTC' : 'Ожидается ответ КВС';
+}
+
+function routeProposalReport(trip) {
+  if (!trip.routeProposals?.length) return '';
+  return '<h3>Предложения по маршруту</h3>' + table(['Предложение ЦУП', 'Причина', 'Решение КВС'], trip.routeProposals.map(proposal => [
+    plannerNames[proposal.option] + ' · ' + proposal.aircraft + ' · пакет v' + proposal.package + ' · ' + shortUTC(proposal.at) + ' UTC',
+    escapeText(proposal.note), routeProposalResponse(proposal) + (proposal.response?.note ? '<br>' + escapeText(proposal.response.note) : ''),
+  ]), 'История предложений по маршруту');
+}
+
+function routeProposalSection(model, index, planner = false, selection = '') {
+  if (!teamSession) return '';
+  const pack = model.latest;
+  const trip = journeyFor(view.type, index);
+  const proposal = trip.routeProposals?.at(-1);
+  const currentSource = proposal?.source === ofpKey(pack, index);
+  if (!proposal && (!planner || !model.dispatch || trip.closed)) return '';
+  const writable = planner && storageReady && teamCanWrite() && !trip.closed;
+  const form = (kind, body, label) => '<form class="ops-form" data-team-draft data-form="' + kind +
+    '" data-revision="' + (proposal?.number ?? 0) + '" data-package="' + pack.number + '">' + body +
+    (writable ? submit(label) : '<button type="submit" class="action primary" disabled>' + label + '</button>') + closeDraft + formMessage + '</form>';
+  let controls = '';
+  if (planner && model.dispatch && !trip.closed && ofpDocument(pack).status === 'issued') {
+    controls = form('route-suggest', choose('option', 'Учебный обход', { north: plannerNames.north, south: plannerNames.south }, '',
+      selection === 'south' ? 'south' : 'north') + textarea('note', 'Причина предложения', '', 500), 'Предложить маршрут КВС');
+  } else if (planner && view.role === 'captain' && !trip.closed && currentSource && !proposal.response && !model.old && !model.loadUpdate) {
+    controls = form('route-decide', choose('decision', 'Ответ КВС', routeDecisionLabels, 'Выберите ответ') +
+      textarea('note', 'Комментарий к решению', '', 500), 'Записать решение');
+  }
+  const facts = proposal ? '<p><strong>' + plannerNames[proposal.option] + '</strong> · ' + proposal.aircraft + ' · пакет v' + proposal.package + '</p>' +
+    '<p class="hint">Предложение ЦУП · ' + shortUTC(proposal.at) + ' UTC</p><p>' + escapeText(proposal.note) + '</p>' +
+    '<p class="hint">' + plannerNumber(proposal.estimate.nm) + ' NM · ' + plannerNumber(proposal.estimate.minutes) + ' мин · ' +
+    kg(proposal.estimate.fuel) + ' до назначения по вводным демосценария</p>' +
+    '<p><strong>' + (currentSource ? routeProposalResponse(proposal) : 'Предложение по прежнему пакету') + '</strong></p>' +
+    (proposal.response?.note ? '<p>' + escapeText(proposal.response.note) + '</p>' : '') +
+    (planner ? '' : '<button type="button" class="action" data-tab="planner" data-open-proposal="' + proposal.option + '">Открыть вариант на карте</button>') : '';
+  return '<section class="briefing-decision" aria-label="Предложение маршрута"><h3>Предложение маршрута</h3>' + facts + controls +
+    '<p class="hint">Решение фиксирует разбор варианта. Действующий маршрут остаётся в выпущенном OFP.</p>' +
+    (planner && trip.routeProposals?.length > 1 ? '<details><summary>История предложений</summary>' + routeProposalReport(trip) + '</details>' : '') + '</section>';
+}
+
+async function saveRouteProposalForm(form) {
+  if (!teamSession || !teamCanWrite()) return;
+  const leg = view.leg;
+  const pack = details().latest;
+  const proposal = journeyFor(view.type, leg).routeProposals?.at(-1);
+  const previous = Number(form.dataset.revision);
+  if (previous !== (proposal?.number ?? 0) || Number(form.dataset.package) !== pack.number) {
+    badgeStatus(form, 'Откройте свежие общие данные перед сохранением.');
+    return;
+  }
+  const values = Object.fromEntries(new FormData(form));
+  const button = form.querySelector('button[type=submit]');
+  button.disabled = true;
+  try {
+    await sendTeamOperation({ ...values, kind: form.dataset.form, leg, previous, source: ofpKey(pack, leg) }, {
+      onSuccess() { delete form.dataset.unsaved; },
+    });
+  } finally { if (button.isConnected) button.disabled = !teamCanWrite(); }
+}
+
+document.addEventListener('click', event => {
+  const control = event.target.closest('button[data-open-proposal]');
+  if (control) plannerView.selection = control.dataset.openProposal;
+});
+
 const briefingLinks = {
   ofp: 'OFP', performance: 'Взлёт и посадка', loadsheet: 'Ведомость загрузки',
   mel: 'MEL / CDL', airports: 'Аэродромы и схемы', notam: 'NOTAM', fpl: 'План ОВД',
@@ -3914,7 +4170,7 @@ function teamDialogBody() {
       (teamPortal ? '<p class="hint">Общие учебные рейсы открываются на закрытой странице Sites.</p>' +
         '<a class="action download" href="' + teamPortal + '">Открыть командную версию</a>' :
         '<p class="hint">Откройте веб-версию с подключённым сервером синхронизации.</p>') :
-      '<p class="hint">Общие данные учебного рейса · брифинг, бортжурнал и передача итогов в ЦУП. ' +
+      '<p class="hint">Общие данные учебного рейса · график, брифинг, заправка, бортжурнал и передача итогов в ЦУП. ' +
       'Локальные записи не переносятся в новую комнату.</p>' +
       '<button class="action primary" type="button" data-team-create>Создать комнату · ' + flightLabel(view.flightId) + '</button>' +
       '<form class="ops-form" id="team-join"><label>Персональная ссылка<input name="invite" type="text" required autocapitalize="off" autocomplete="off"></label>' +
@@ -3958,6 +4214,7 @@ function teamFormDrafts() {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
       journal: form.dataset.form === 'journal' ? form : null,
+      expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
   });
 }
@@ -3971,6 +4228,8 @@ function restoreTeamFormDrafts(drafts) {
       form = draft.journal;
     }
     form.dataset.unsaved = '';
+    const parent = form.closest('details[data-operational-draft]');
+    if (parent && draft.expanded) parent.open = true;
     if (draft.revision !== undefined && (form.dataset.revision !== draft.revision ||
         (draft.package !== undefined && form.dataset.package !== draft.package))) {
       form.dataset.revision = draft.revision;
@@ -3989,16 +4248,17 @@ function restoreTeamFormDrafts(drafts) {
 
 function updateTeamView() {
   const drafts = teamFormDrafts();
-  const fuel = document.querySelector('[data-form="fuel-request"]');
-  const draft = fuel ? new FormData(fuel) : null;
+  const openDuty = [...document.querySelectorAll('.duty-crew[open]')].map(item => item.closest('[data-duty-step]').dataset.dutyStep);
   const assignment = byId('assign-pilot-duties')?.elements.pilot;
   const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
     assignment.value : null;
-  if (['briefing', 'preparation', 'airborne', 'review'].includes(view.phase)) {
+  if (['schedule', 'briefing', 'preparation', 'airborne', 'review'].includes(view.phase)) {
     render();
     restoreTeamFormDrafts(drafts);
-    const nextFuel = document.querySelector('[data-form="fuel-request"]');
-    if (draft && nextFuel) for (const [field, value] of draft) nextFuel.elements[field].value = value;
+    for (const key of openDuty) {
+      const details = document.querySelector('[data-duty-step="' + key + '"] .duty-crew');
+      if (details) details.open = true;
+    }
     if (tentative !== null && byId('assign-pilot-duties')) byId('assign-pilot-duties').elements.pilot.value = tentative;
   } else renderTeamStatus();
   const dialog = byId('document-dialog');
@@ -4801,6 +5061,7 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
+    (teamSession ? dutyReadinessSection(pack.type, view.leg) + fuelOrderPreview(view.leg, model) + routeProposalSection(model, view.leg) : '') +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +

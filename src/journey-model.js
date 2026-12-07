@@ -108,6 +108,29 @@ function fuelRequest(basis, request) {
   return { target, extra, uplift: request.onBoard == null ? null : Math.max(0, target - request.onBoard) };
 }
 
+function readFuelOrderRequest(values) {
+  const onBoard = readFuelOrderKg(values.onBoard);
+  const extra = readFuelOrderKg(values.extra) ?? 0;
+  const reason = typeof values.reason === 'string' ? cleanNote(values.reason, 500) : '';
+  if (onBoard == null) throw new Error('Укажите остаток топлива на борту до заправки.');
+  if (extra && !reason) throw new Error('Внесите обоснование дополнительного топлива.');
+  return { onBoard, extra, reason };
+}
+
+function readFuelDelivery(values) {
+  const amount = readFuelOrderKg(values?.amount);
+  const receipt = typeof values?.receipt === 'string' ? cleanNote(values.receipt, 64) : '';
+  if (amount == null || !receipt) throw new Error('Укажите фактически выданные килограммы и номер учебного чека.');
+  return { amount, receipt };
+}
+
+function readFuelOrderKg(value) {
+  if (value != null && typeof value !== 'number' && typeof value !== 'string') throw new Error('Укажите массу топлива в кг.');
+  const amount = readKilograms(typeof value === 'string' ? value.trim() : value);
+  if (amount > 1000000) throw new Error('Проверьте введённую массу топлива в кг.');
+  return amount;
+}
+
 function metric(id, label, unit, planned, actual) {
   return { id, label, unit, planned: planned ?? null, actual, delta: planned == null || actual == null ? null :
     unit === 'utc' ? minutesBetween(planned, actual) : actual - planned };

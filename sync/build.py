@@ -6,8 +6,8 @@ src = project / 'src'
 sync = project / 'sync'
 output = Path(sys.argv[1])
 output.parent.mkdir(parents=True, exist_ok=True)
-model_files = ['flight-data.js', 'documents.js', 'model.js', 'journey-model.js', 'aircraft-handover.js', 'briefing-decisions.js', 'preflight-checklist.js']
-service = '\n\n'.join((src / name).read_text() for name in model_files) + '\n\n' + '\n\n'.join((sync / name).read_text() for name in ['journey.js', 'service.js'])
+model_files = ['flight-data.js', 'documents.js', 'model.js', 'journey-model.js', 'aircraft-handover.js', 'briefing-decisions.js', 'preflight-checklist.js', 'duty-schedule.js', 'planner-model.js']
+service = '\n\n'.join((src / name).read_text() for name in model_files) + '\n\n' + '\n\n'.join((sync / name).read_text() for name in ['journey.js', 'fuel.js', 'routes.js', 'service.js'])
 if output.suffix == '.mjs':
     entrypoint = '\nexport { createSyncService, ofpKey, preparationItem };\n'
 else:

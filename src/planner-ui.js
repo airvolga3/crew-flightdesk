@@ -84,7 +84,7 @@ function plannerSection(model) {
   const copyAction = isDraft ? plannerButton('add', 'Добавить точку', 'aria-pressed="' + plannerView.adding + '"') :
     replacesDraft ? plannerButton('confirm-copy', 'Заменить точки черновика…') :
       plannerButton('copy', 'Взять за основу черновика');
-  return stale + publishedStatus +
+  return stale + publishedStatus + routeProposalSection(model, view.leg, true, active.id) +
     '<div class="planner-intro"><p class="hint">Учебные маршруты между теми же аэродромами. Расчёт времени и расхода использует одинаковую путевую скорость и часовой расход для всех линий.</p>' +
     plannerButton('zone', draft.closed ? 'Учебная зона закрыта' : 'Учебная зона открыта', 'aria-pressed="' + draft.closed + '"') + '</div>' +
     '<div class="planner-variants" role="group" aria-label="Сравнение маршрутов">' + cards + '</div>' +

@@ -22,11 +22,10 @@ function dutyStepKey(row) {
   return row.record ? row.id + '-' + (row.record.leg + 1) : row.id;
 }
 
-function applyDutyCheckin(type, role, key, action, at) {
+function applyDutyCheckin(type, role, key, action, at, steps = dutyCheckins[type]) {
   if (!fleet[type]?.flight?.some(member => member.id === role)) return false;
   const valid = dutySchedule(type).groups.some(group => group.rows.some(row => dutyStepKey(row) === key));
   if (!valid) return false;
-  const steps = dutyCheckins[type];
   if (action === 'mark' && !steps[key]?.[role]) {
     (steps[key] ??= {})[role] = at;
     return true;
@@ -116,7 +115,7 @@ function dutySchedule(type) {
 function dutyActual(type, row) {
   if (!row.record) return null;
   const { leg, field } = row.record;
-  const at = journeys[type][leg].actual[field];
+  const at = journeyFor(type, leg).actual[field];
   if (!at) return null;
   const offset = minutesBetween(demoISO + 'T' + row.from, at);
   const when = at.slice(0, 10) === demoISO ? at.slice(11, 16) : shortUTC(at);
@@ -127,9 +126,13 @@ function dutyCheckinTime(value) {
   return shortUTC(value) + ' UTC';
 }
 
+function dutyMarksFor(type) {
+  return sharedFlight?.type === type ? sharedFlight.duty ?? {} : dutyCheckins[type];
+}
+
 function dutyProgress(type, steps, own) {
   const members = fleet[type].flight;
-  const marks = dutyCheckins[type];
+  const marks = dutyMarksFor(type);
   const checked = row => own ? Boolean(marks[dutyStepKey(row)]?.[view.role]) :
     members.every(member => marks[dutyStepKey(row)]?.[member.id]);
   const count = steps.filter(checked).length;
@@ -144,13 +147,13 @@ function dutyProgress(type, steps, own) {
 
 function dutyCheckControls(type, row, own, showTeam) {
   const key = dutyStepKey(row);
-  const marks = dutyCheckins[type][key] ?? {};
+  const marks = dutyMarksFor(type)[key] ?? {};
   const members = fleet[type].flight;
   const total = members.filter(member => marks[member.id]).length;
   const stamp = own && marks[view.role];
   const phaseLabel = row.record ? row.label + ', плечо ' + (row.record.leg + 1) : row.label;
   const control = (action, label) => '<button type="button" class="action duty-check-button" data-duty-check="' +
-    action + '" aria-label="' + label + ' · ' + phaseLabel + '"' + (storageReady ? '' : ' disabled') + '>' + label + '</button>';
+    action + '" aria-label="' + label + ' · ' + phaseLabel + '"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>' + label + '</button>';
   const personal = own ? stamp ?
     '<div class="duty-personal"><span class="duty-checked">✓ Моя отметка · ' + dutyCheckinTime(stamp) + '</span>' +
     control('undo', 'Снять отметку') + '</div>' :
@@ -178,13 +181,14 @@ function dutyPane(model) {
     '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>Сумма двух плеч</span></div></dl>' +
     dutyProgress(type, steps, own) +
     '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. ' +
-    (own ? 'Отмечайтесь после каждого шага. Фиксируется время нажатия. ' : '') +
+    (own ? 'Отмечайтесь после каждого шага. Фиксируется время отметки. ' : '') +
+    (teamSession ? (teamSession.connected ? 'Отметки видны участникам общего рейса. ' : 'Показаны сохранённые отметки. Для новой отметки нужна связь. ') : '') +
     'Фактические времена полёта берутся из бортжурнала.</p>' +
     plan.groups.map(group => '<section class="duty-group"><h3>' + group.title + '</h3><ol class="duty-timeline">' +
       group.rows.map(row => {
         const actual = dutyActual(type, row);
         const key = dutyStepKey(row);
-        const marks = dutyCheckins[type][key] ?? {};
+        const marks = dutyMarksFor(type)[key] ?? {};
         const marked = own ? marks[view.role] : fleet[type].flight.every(member => marks[member.id]);
         return '<li class="' + (marked ? 'duty-is-checked' : '') + '" data-duty-event="' + row.id +
           '" data-duty-step="' + key + '"><span class="duty-time numeric">' + dutyWindow(row.from, row.to) +
@@ -202,6 +206,16 @@ function changeDutyCheckin(control) {
   const row = control.closest('[data-duty-step]');
   const key = row.dataset.dutyStep;
   const action = control.dataset.dutyCheck;
+  if (teamSession) {
+    if (!teamCanWrite()) return;
+    const previous = dutyMarksFor(view.type)[key]?.[view.role] ?? null;
+    control.disabled = true;
+    void sendTeamOperation({ kind: 'duty-checkin', id: key, action, previous }).finally(() => {
+      const currentButton = document.querySelector('[data-duty-step="' + key + '"] button[data-duty-check]');
+      if (currentButton) { currentButton.disabled = !teamCanWrite(); currentButton.focus({ preventScroll: true }); }
+    });
+    return;
+  }
   if (!applyDutyCheckin(view.type, view.role, key, action, new Date().toISOString())) return;
 
   const expanded = [...document.querySelectorAll('.duty-crew[open]')]
@@ -216,10 +230,28 @@ function changeDutyCheckin(control) {
   void persistCrew();
 }
 
-function dutyReport(plan) {
+function dutyReadinessSection(type, index) {
+  const keys = index === 0 ? ['report', 'medical', 'briefing', 'prepare'] : ['turnaround', 'briefing-leg2', 'ready-leg2'];
+  const labels = Object.fromEntries(dutySchedule(type).groups.flatMap(group => group.rows).map(row => [dutyStepKey(row), row.label]));
+  const marks = dutyMarksFor(type);
+  const crew = fleet[type].flight;
+  const rows = keys.map(key => {
+    const pending = crew.filter(member => !marks[key]?.[member.id]);
+    return [labels[key], (crew.length - pending.length) + ' из ' + crew.length,
+      pending.length ? pending.map(member => escapeText(memberName(type, member.id))).join(', ') : 'Все отметились'];
+  });
+  return '<section class="briefing-decision" aria-label="Готовность по графику"><h3>Готовность по графику</h3>' +
+    table(['Этап', 'Отметились', 'Ожидаются'], rows, 'Отметки лётного экипажа') + '</section>';
+}
+
+function dutyReport(plan, type) {
+  const marks = type ? dutyMarksFor(type) : null;
   return '<section><h2>График лётного экипажа · UTC</h2><p>Плановое рабочее время ' + dutyDuration(plan.duration) +
     ' · ' + dutyWindow(plan.report, plan.finish) + ' UTC</p>' +
-    table(['UTC по плану', 'Этап', 'Где и что предусмотрено'],
-      plan.groups.flatMap(group => group.rows.map(row => [dutyWindow(row.from, row.to), row.label, row.detail])),
+    table(['UTC по плану', 'Этап', 'Где и что предусмотрено', ...(marks ? ['Отметки экипажа'] : [])],
+      plan.groups.flatMap(group => group.rows.map(row => [dutyWindow(row.from, row.to), row.label, row.detail, ...(marks ? [
+        fleet[type].flight.filter(member => marks[dutyStepKey(row)]?.[member.id]).map(member =>
+          escapeText(memberName(type, member.id)) + ' · ' + dutyCheckinTime(marks[dutyStepKey(row)][member.id])).join('<br>') || '—',
+      ] : [])])),
       'От явки до передачи итогов') + '</section>';
 }
