@@ -14,8 +14,8 @@ export default {
       create: row => db.prepare('INSERT INTO rooms (id, expires, seq, auth, state) VALUES (?, ?, ?, ?, ?)')
         .bind(row.id, row.expires, row.seq, row.auth, row.state).run(),
       async replace(row, previous) {
-        const result = await db.prepare('UPDATE rooms SET seq = ?, state = ? WHERE id = ? AND seq = ?')
-          .bind(row.seq, row.state, row.id, previous).run();
+        const result = await db.prepare('UPDATE rooms SET seq = ?, state = ?, auth = ? WHERE id = ? AND seq = ?')
+          .bind(row.seq, row.state, row.auth, row.id, previous).run();
         return result.meta.changes === 1;
       },
     };

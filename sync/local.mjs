@@ -16,8 +16,8 @@ export function createLocalServer(location = ':memory:') {
     removeExpired: now => db.prepare('DELETE FROM rooms WHERE expires <= ?').run(now),
     create: row => db.prepare('INSERT INTO rooms (id, expires, seq, auth, state) VALUES (?, ?, ?, ?, ?)')
       .run(row.id, row.expires, row.seq, row.auth, row.state),
-    replace: (row, old) => db.prepare('UPDATE rooms SET seq = ?, state = ? WHERE id = ? AND seq = ?')
-      .run(row.seq, row.state, row.id, old).changes === 1,
+    replace: (row, old) => db.prepare('UPDATE rooms SET seq = ?, state = ?, auth = ? WHERE id = ? AND seq = ?')
+      .run(row.seq, row.state, row.auth, row.id, old).changes === 1,
   };
   const photos = {
     get: key => db.prepare('SELECT bytes FROM local_technical_photos WHERE key = ?').get(key)?.bytes,

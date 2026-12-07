@@ -11,7 +11,7 @@ let teamConnecting = false;
 function teamCanWrite() { return !teamSession || (teamSession.connected && !teamSession.sending); }
 
 function renderTeamStatus() {
-  const panel = byId('team-status');
+  const panel = byId('station-connection') ?? byId('team-status');
   if (!panel) return;
   panel.textContent = !teamSession ? '' :
     teamSession.sending ? 'Отправляем изменение…' : teamSession.connected ?
@@ -57,20 +57,27 @@ function teamDialogBody() {
     return;
   }
   const { type } = sharedFlight;
-  const roles = ['ground', ...members(type).map(member => member.id)];
-  const inviteList = teamSession.invites ? '<p class="hint">Передайте каждому участнику его ссылку. Она открывает доступ от имени указанной роли.</p>' +
+  const roles = ['ground', ...members(type).map(member => member.id), ...Object.keys(stationRoles)].filter(role => teamSession.invites?.[role]);
+  const inviteList = roles.length ? '<p class="hint">Передайте каждому участнику его ссылку. Она открывает доступ от имени указанной роли.</p>' +
     '<ul class="team-invites">' + roles.map(role => '<li><label>' + memberLabel(type, role) +
       '<input type="url" readonly value="' + teamAddress(teamSession.id, teamSession.invites[role]) + '"></label>' +
       '<button type="button" class="action" data-team-copy="' + role + '">Копировать</button></li>').join('') + '</ul>' : '';
   const until = new Date(teamSession.expires).toISOString();
+  const serviceInvites = teamSession.role === 'ground' ? '<section><h3>Рабочие места наземных служб</h3>' +
+    '<p class="hint">После выпуска служба вносит свои отметки по собственной ссылке. При перевыпуске прежняя ссылка закрывается.</p>' +
+    '<div class="inline-actions">' + Object.entries(stationRoles).map(([role, label]) =>
+      '<button type="button" class="action" data-station-invite="' + role + '">' +
+      (sharedFlight.stationServices?.[role] ? 'Перевыпустить ссылку · ' : 'Выпустить ссылку · ') + label + '</button>').join('') + '</div></section>' : '';
   dialog.querySelector('.team-body').innerHTML = '<p><strong>' + flightLabel(flightForType(type).id) + '</strong> · ' +
     memberLabel(type, teamSession.role) + '</p><p class="hint">Комната открыта до ' + shortUTC(until) + ' UTC.</p>' +
-    inviteList + '<button type="button" class="action" data-team-leave>Выйти из комнаты</button>';
+    serviceInvites + inviteList + '<button type="button" class="action" data-team-leave>Выйти из комнаты</button>';
 }
 
 function teamMessage(message) {
   byId('team-feedback').textContent = message;
   byId('feedback').textContent = message;
+  const station = byId('station-feedback');
+  if (station) station.textContent = message;
   const inline = byId('team-message');
   inline.textContent = message;
   setTimeout(() => { if (inline.textContent === message && !teamConnecting) inline.textContent = ''; }, 6500);
@@ -91,7 +98,7 @@ async function teamRequest(path, { token, data } = {}) {
 function teamFormDrafts() {
   return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
-    return { kind: form.dataset.form, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
+    return { kind: form.dataset.form, key: form.dataset.draftKey, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
       journal: form.dataset.form === 'journal' ? form : null,
       expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
@@ -100,7 +107,8 @@ function teamFormDrafts() {
 
 function restoreTeamFormDrafts(drafts) {
   for (const draft of drafts) {
-    let form = document.querySelector('[data-form="' + draft.kind + '"]');
+    let form = [...document.querySelectorAll('form[data-team-draft]')].find(item =>
+      item.dataset.form === draft.kind && item.dataset.draftKey === draft.key);
     if (!form) continue;
     if (draft.journal) {
       form.replaceWith(draft.journal);
@@ -127,6 +135,11 @@ function restoreTeamFormDrafts(drafts) {
 
 function updateTeamView() {
   const drafts = teamFormDrafts();
+  if (isStationRole(teamSession?.role)) {
+    render();
+    restoreTeamFormDrafts(drafts);
+    return;
+  }
   const openDuty = [...document.querySelectorAll('.duty-crew[open]')].map(item => item.closest('[data-duty-step]').dataset.dutyStep);
   const assignment = byId('assign-pilot-duties')?.elements.pilot;
   const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
@@ -158,7 +171,7 @@ function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   session.seq = snapshot.seq;
   session.connected = connected;
   sharedFlight = snapshot.flight;
-  if (connected && changed && crewDatabase) {
+  if (connected && changed && crewDatabase && !isStationRole(session.role)) {
     const { role, seq, expires, flight } = snapshot;
     void writeTeamRecord(teamRecordScope(session) + 'snapshot', { role, seq, expires, flight }).catch(() => {});
   }
@@ -176,7 +189,7 @@ function enterTeam(connection, snapshot, connected = true) {
   rememberTeam();
   applyTeamSnapshot(teamSession, snapshot, true, connected);
   teamDialogBody();
-  void loadTeamJournal(teamSession);
+  if (!isStationRole(teamSession.role)) void loadTeamJournal(teamSession);
   scheduleTeamPoll();
 }
 
@@ -247,7 +260,7 @@ async function sendTeamOperation(operation, { quiet = false, onSuccess } = {}) {
     session.sending = false;
     if (response.status === 401 || response.status === 403 || response.status === 404) return leaveTeam(response.body.error);
     if (response.status === 200 || response.status === 409) {
-      if (response.status === 200) onSuccess?.();
+      if (response.status === 200) onSuccess?.(response.body);
       applyTeamSnapshot(session, response.body, true);
       if (response.status === 200 && operation.kind === 'ofp' && byId('document-dialog').open) renderDocument('ofp');
       if (!quiet) teamMessage(response.body.error || 'Изменение опубликовано для участников комнаты.');
@@ -280,7 +293,7 @@ async function connectTeam(invitation, restore = false) {
     enterTeam(invitation ?? { id, token: invites.ground, invites }, response.body);
     teamMessage('Подключено к учебному рейсу.');
   } catch (error) {
-    if (restore && invitation.role && crewDatabase && (error instanceof TypeError || error.name === 'AbortError')) {
+    if (restore && invitation.role && !isStationRole(invitation.role) && crewDatabase && (error instanceof TypeError || error.name === 'AbortError')) {
       try {
         const cached = await crewRead('state', teamRecordScope(invitation) + 'snapshot');
         if (cached?.expires > Date.now()) {
@@ -330,6 +343,7 @@ document.addEventListener('click', event => {
   }
   if (button.hasAttribute('data-team-create')) void connectTeam(null);
   if (button.hasAttribute('data-team-leave')) leaveTeam();
+  if (button.dataset.stationInvite && teamSession?.role === 'ground') void issueStationInvite(button);
   if (button.dataset.teamCopy && teamSession?.invites) {
     const input = button.closest('li').querySelector('input');
     const copy = navigator.clipboard?.writeText(input.value);
@@ -338,6 +352,21 @@ document.addEventListener('click', event => {
     else select();
   }
 });
+
+async function issueStationInvite(button) {
+  if (!teamCanWrite()) return;
+  const session = teamSession;
+  const service = button.dataset.stationInvite;
+  const replace = Boolean(sharedFlight.stationServices?.[service]);
+  button.disabled = true;
+  await sendTeamOperation({ kind: 'station-invite', service, replace }, {
+    onSuccess({ stationInvite }) {
+      (session.invites ??= {})[stationInvite.role] = stationInvite.token;
+      rememberTeam();
+    },
+  });
+  if (teamSession === session) teamDialogBody();
+}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && teamSession) {
     clearTimeout(teamTimer);

@@ -16,7 +16,7 @@ function fuelOrderPreview(index, model) {
 
 function fuelOrderStamps(order, type) {
   return [['Экипаж отправил', order.submitted], ['ЦУП принял', order.received],
-    ['ЦУП внёс данные чека', order.delivery], ['Экипаж сверил', order.verification]]
+    [order.delivery?.actor === 'fueler' ? 'Данные чека внесла служба заправки' : 'ЦУП внёс данные чека', order.delivery], ['Экипаж сверил', order.verification]]
     .filter(([, stamp]) => stamp).map(([label, stamp]) =>
       label + ' · ' + escapeText(memberLabel(type, stamp.actor)) + ' · ' + shortUTC(stamp.at) + ' UTC');
 }
@@ -48,7 +48,8 @@ function teamFuelSection(model, index, trip) {
   if (!trip.closed && order && !stale) {
     if (model.dispatch && !order.received) controls = action('fuel-receive', 'Принять заявку в ЦУП');
     if (model.dispatch && order.received && !order.delivery) {
-      controls = form('deliver', '<div class="input-grid">' + kgInput('amount', 'Выдано по чеку, кг', '') +
+      controls = sharedFlight.stationServices?.fueler ? '<p class="hint">Заявка доступна службе заправки. Ожидаются данные чека.</p>' :
+        form('deliver', '<div class="input-grid">' + kgInput('amount', 'Выдано по чеку, кг', '') +
         input('receipt', 'Номер учебного чека', '', 'text', 'required maxlength="64"') + '</div>', 'Внести факт заправки');
     }
     if (pilot && order.delivery && !order.verification && !model.old && !model.loadUpdate) controls = action('fuel-verify', 'Сверил заправку');

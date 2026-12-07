@@ -345,6 +345,7 @@ function scenarios(model) {
 }
 
 function render() {
+  if (renderStationDesk()) return;
   const model = details();
   const briefing = view.phase === 'briefing';
   renderNavigation();

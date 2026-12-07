@@ -9,8 +9,8 @@ function applyFuelOperation(room, actor, operation, at) {
   const order = orders.at(-1);
   if (previous !== (order?.number ?? 0)) throw new Error('Откройте актуальную топливную заявку.');
   const stamp = { actor, at };
-  const model = briefingModel(room.briefing, actor, leg);
-  const pack = model.latest;
+  const model = actor === 'fueler' ? null : briefingModel(room.briefing, actor, leg);
+  const pack = current(room.briefing, leg);
   const source = ofpKey(pack, leg);
 
   if (kind === 'fuel-submit') {
@@ -33,7 +33,7 @@ function applyFuelOperation(room, actor, operation, at) {
   }
   if (kind === 'fuel-receive' && actor === 'ground' && !order.received) {
     order.received = stamp;
-  } else if (kind === 'fuel-deliver' && actor === 'ground' && order.received && !order.delivery) {
+  } else if (kind === 'fuel-deliver' && actor === (room.stationServices.fueler ? 'fueler' : 'ground') && order.received && !order.delivery) {
     order.delivery = { ...readFuelDelivery(values), ...stamp };
   } else if (kind === 'fuel-verify' && pilotRoles.includes(actor) && !model.old && !model.loadUpdate && order.delivery && !order.verification) {
     order.verification = stamp;

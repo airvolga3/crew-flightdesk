@@ -1130,6 +1130,7 @@ dialog::backdrop { background: #081810bb; }
   </div>
   <div class="footer"><span>Время и действия в сценарии моделируются локально.</span><span id="pwa-status" role="status" hidden></span><span id="flight-footer"></span></div>
 </main>
+<main class="shell" id="station-desk" hidden></main>
 <div class="sr" id="feedback" aria-live="polite" aria-atomic="true"></div>
 <dialog id="document-dialog" class="doc-dialog" aria-labelledby="document-title">
   <div id="document-detail"></div>
@@ -1213,8 +1214,12 @@ function memberName(type, id) { return flightForType(type).crew[id]; }
 function assignedMemberLabel(type, member) {
   return member.label + ' · ' + memberName(type, member.id);
 }
+const stationRoles = { maintenance: 'Техслужба', fueler: 'Служба заправки' };
+const isStationRole = role => Object.hasOwn(stationRoles, role);
+
 function memberLabel(type, role) {
   if (role === 'ground') return 'ЦУП';
+  if (isStationRole(role)) return stationRoles[role];
   const member = members(type).find(entry => entry.id === role);
   if (member) return assignedMemberLabel(type, member);
 }
@@ -2145,7 +2150,8 @@ function readJournal(values, leg) {
 
 function cleanNote(value, limit) { return String(value ?? '').trim().slice(0,limit); }
 
-const technicalOperations = new Set(['technical-send', 'technical-receive', 'technical-read']);
+const technicalOperations = new Set(['technical-send', 'technical-receive', 'technical-read', 'technical-respond']);
+const technicalResponseStatuses = { inspection: 'Назначен осмотр', deferred: 'Ожидаются работы', 'work-recorded': 'Работы зафиксированы' };
 
 function aircraftForTechnicalEntry(briefing, trip, leg, entry) {
   if (entry.aircraft) return entry.aircraft;
@@ -2163,9 +2169,11 @@ function technicalRecords(briefing, trip, leg) {
   }));
 }
 
-function applyTechnicalOperation(briefing, trip, actor, operation, at) {
+function applyTechnicalOperation(briefing, trip, actor, operation, at, services = {}) {
   const { kind, id, leg, previous } = operation;
-  if (!technicalOperations.has(kind) || (kind === 'technical-read' ? actor !== 'captain' : actor !== 'ground')) return false;
+  const expected = { 'technical-send': 'ground', 'technical-receive': services.maintenance ? 'maintenance' : 'ground',
+    'technical-read': 'captain', 'technical-respond': 'maintenance' };
+  if (!technicalOperations.has(kind) || actor !== expected[kind]) return false;
   const record = technicalRecords(briefing, trip, leg).find(item => item.entry.id === id);
   if (!record?.aircraft || record.tracking.revision !== previous) return false;
   const next = { ...record.tracking };
@@ -2176,6 +2184,13 @@ function applyTechnicalOperation(briefing, trip, actor, operation, at) {
   } else if (kind === 'technical-receive' && next.sent && !next.received) {
     next.received = stamp;
     next.revision++;
+  } else if (kind === 'technical-respond' && next.received) {
+    const { status, note } = operation.values ?? {};
+    if (typeof status !== 'string' || !Object.hasOwn(technicalResponseStatuses, status) || typeof note !== 'string') return false;
+    const text = note.trim().slice(0, 1000);
+    if (!text || (next.responses?.length ?? 0) >= 20) return false;
+    next.revision++;
+    next.responses = [...(next.responses ?? []), { ...stamp, status, note: text }];
   } else if (kind === 'technical-read' && legs[leg + 1] && next.sent && next.review?.revision !== next.revision) {
     const model = briefingModel(briefing, actor, leg + 1);
     if (!model.device.online || model.old || model.pack.aircraft !== record.aircraft) return false;
@@ -3212,7 +3227,7 @@ function writeActual(trip, next, author, at) {
 document.addEventListener('submit',async event => {
   const form = event.target;
   const kind = form.dataset.form;
-  if (!kind) return;
+  if (!kind || isStationRole(teamSession?.role)) return;
   event.preventDefault();
   if (kind === 'operational-fuel-submit' || kind === 'operational-fuel-deliver') {
     if (!writing && !form.querySelector('button[type=submit]').disabled) await saveTeamFuelForm(form);
@@ -3329,7 +3344,8 @@ function reportHtml(model) {
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
       (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
-      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) + fuelOrderReport(trip, current(activeBriefing(), i), i) + routeProposalReport(trip) +
+      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) + technicalResponseReport(trip, i) +
+      fuelOrderReport(trip, current(activeBriefing(), i), i) + routeProposalReport(trip) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
       '<h3>Опись приложений</h3>' + (originals ? '<ul>' + originals + '</ul>' : '<p>Вложений пока нет.</p>') +
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
@@ -3459,7 +3475,7 @@ function fuelOrderPreview(index, model) {
 
 function fuelOrderStamps(order, type) {
   return [['Экипаж отправил', order.submitted], ['ЦУП принял', order.received],
-    ['ЦУП внёс данные чека', order.delivery], ['Экипаж сверил', order.verification]]
+    [order.delivery?.actor === 'fueler' ? 'Данные чека внесла служба заправки' : 'ЦУП внёс данные чека', order.delivery], ['Экипаж сверил', order.verification]]
     .filter(([, stamp]) => stamp).map(([label, stamp]) =>
       label + ' · ' + escapeText(memberLabel(type, stamp.actor)) + ' · ' + shortUTC(stamp.at) + ' UTC');
 }
@@ -3491,7 +3507,8 @@ function teamFuelSection(model, index, trip) {
   if (!trip.closed && order && !stale) {
     if (model.dispatch && !order.received) controls = action('fuel-receive', 'Принять заявку в ЦУП');
     if (model.dispatch && order.received && !order.delivery) {
-      controls = form('deliver', '<div class="input-grid">' + kgInput('amount', 'Выдано по чеку, кг', '') +
+      controls = sharedFlight.stationServices?.fueler ? '<p class="hint">Заявка доступна службе заправки. Ожидаются данные чека.</p>' :
+        form('deliver', '<div class="input-grid">' + kgInput('amount', 'Выдано по чеку, кг', '') +
         input('receipt', 'Номер учебного чека', '', 'text', 'required maxlength="64"') + '</div>', 'Внести факт заправки');
     }
     if (pilot && order.delivery && !order.verification && !model.old && !model.loadUpdate) controls = action('fuel-verify', 'Сверил заправку');
@@ -4132,7 +4149,7 @@ let teamConnecting = false;
 function teamCanWrite() { return !teamSession || (teamSession.connected && !teamSession.sending); }
 
 function renderTeamStatus() {
-  const panel = byId('team-status');
+  const panel = byId('station-connection') ?? byId('team-status');
   if (!panel) return;
   panel.textContent = !teamSession ? '' :
     teamSession.sending ? 'Отправляем изменение…' : teamSession.connected ?
@@ -4178,20 +4195,27 @@ function teamDialogBody() {
     return;
   }
   const { type } = sharedFlight;
-  const roles = ['ground', ...members(type).map(member => member.id)];
-  const inviteList = teamSession.invites ? '<p class="hint">Передайте каждому участнику его ссылку. Она открывает доступ от имени указанной роли.</p>' +
+  const roles = ['ground', ...members(type).map(member => member.id), ...Object.keys(stationRoles)].filter(role => teamSession.invites?.[role]);
+  const inviteList = roles.length ? '<p class="hint">Передайте каждому участнику его ссылку. Она открывает доступ от имени указанной роли.</p>' +
     '<ul class="team-invites">' + roles.map(role => '<li><label>' + memberLabel(type, role) +
       '<input type="url" readonly value="' + teamAddress(teamSession.id, teamSession.invites[role]) + '"></label>' +
       '<button type="button" class="action" data-team-copy="' + role + '">Копировать</button></li>').join('') + '</ul>' : '';
   const until = new Date(teamSession.expires).toISOString();
+  const serviceInvites = teamSession.role === 'ground' ? '<section><h3>Рабочие места наземных служб</h3>' +
+    '<p class="hint">После выпуска служба вносит свои отметки по собственной ссылке. При перевыпуске прежняя ссылка закрывается.</p>' +
+    '<div class="inline-actions">' + Object.entries(stationRoles).map(([role, label]) =>
+      '<button type="button" class="action" data-station-invite="' + role + '">' +
+      (sharedFlight.stationServices?.[role] ? 'Перевыпустить ссылку · ' : 'Выпустить ссылку · ') + label + '</button>').join('') + '</div></section>' : '';
   dialog.querySelector('.team-body').innerHTML = '<p><strong>' + flightLabel(flightForType(type).id) + '</strong> · ' +
     memberLabel(type, teamSession.role) + '</p><p class="hint">Комната открыта до ' + shortUTC(until) + ' UTC.</p>' +
-    inviteList + '<button type="button" class="action" data-team-leave>Выйти из комнаты</button>';
+    serviceInvites + inviteList + '<button type="button" class="action" data-team-leave>Выйти из комнаты</button>';
 }
 
 function teamMessage(message) {
   byId('team-feedback').textContent = message;
   byId('feedback').textContent = message;
+  const station = byId('station-feedback');
+  if (station) station.textContent = message;
   const inline = byId('team-message');
   inline.textContent = message;
   setTimeout(() => { if (inline.textContent === message && !teamConnecting) inline.textContent = ''; }, 6500);
@@ -4212,7 +4236,7 @@ async function teamRequest(path, { token, data } = {}) {
 function teamFormDrafts() {
   return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
-    return { kind: form.dataset.form, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
+    return { kind: form.dataset.form, key: form.dataset.draftKey, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
       journal: form.dataset.form === 'journal' ? form : null,
       expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
@@ -4221,7 +4245,8 @@ function teamFormDrafts() {
 
 function restoreTeamFormDrafts(drafts) {
   for (const draft of drafts) {
-    let form = document.querySelector('[data-form="' + draft.kind + '"]');
+    let form = [...document.querySelectorAll('form[data-team-draft]')].find(item =>
+      item.dataset.form === draft.kind && item.dataset.draftKey === draft.key);
     if (!form) continue;
     if (draft.journal) {
       form.replaceWith(draft.journal);
@@ -4248,6 +4273,11 @@ function restoreTeamFormDrafts(drafts) {
 
 function updateTeamView() {
   const drafts = teamFormDrafts();
+  if (isStationRole(teamSession?.role)) {
+    render();
+    restoreTeamFormDrafts(drafts);
+    return;
+  }
   const openDuty = [...document.querySelectorAll('.duty-crew[open]')].map(item => item.closest('[data-duty-step]').dataset.dutyStep);
   const assignment = byId('assign-pilot-duties')?.elements.pilot;
   const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
@@ -4279,7 +4309,7 @@ function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   session.seq = snapshot.seq;
   session.connected = connected;
   sharedFlight = snapshot.flight;
-  if (connected && changed && crewDatabase) {
+  if (connected && changed && crewDatabase && !isStationRole(session.role)) {
     const { role, seq, expires, flight } = snapshot;
     void writeTeamRecord(teamRecordScope(session) + 'snapshot', { role, seq, expires, flight }).catch(() => {});
   }
@@ -4297,7 +4327,7 @@ function enterTeam(connection, snapshot, connected = true) {
   rememberTeam();
   applyTeamSnapshot(teamSession, snapshot, true, connected);
   teamDialogBody();
-  void loadTeamJournal(teamSession);
+  if (!isStationRole(teamSession.role)) void loadTeamJournal(teamSession);
   scheduleTeamPoll();
 }
 
@@ -4368,7 +4398,7 @@ async function sendTeamOperation(operation, { quiet = false, onSuccess } = {}) {
     session.sending = false;
     if (response.status === 401 || response.status === 403 || response.status === 404) return leaveTeam(response.body.error);
     if (response.status === 200 || response.status === 409) {
-      if (response.status === 200) onSuccess?.();
+      if (response.status === 200) onSuccess?.(response.body);
       applyTeamSnapshot(session, response.body, true);
       if (response.status === 200 && operation.kind === 'ofp' && byId('document-dialog').open) renderDocument('ofp');
       if (!quiet) teamMessage(response.body.error || 'Изменение опубликовано для участников комнаты.');
@@ -4401,7 +4431,7 @@ async function connectTeam(invitation, restore = false) {
     enterTeam(invitation ?? { id, token: invites.ground, invites }, response.body);
     teamMessage('Подключено к учебному рейсу.');
   } catch (error) {
-    if (restore && invitation.role && crewDatabase && (error instanceof TypeError || error.name === 'AbortError')) {
+    if (restore && invitation.role && !isStationRole(invitation.role) && crewDatabase && (error instanceof TypeError || error.name === 'AbortError')) {
       try {
         const cached = await crewRead('state', teamRecordScope(invitation) + 'snapshot');
         if (cached?.expires > Date.now()) {
@@ -4451,6 +4481,7 @@ document.addEventListener('click', event => {
   }
   if (button.hasAttribute('data-team-create')) void connectTeam(null);
   if (button.hasAttribute('data-team-leave')) leaveTeam();
+  if (button.dataset.stationInvite && teamSession?.role === 'ground') void issueStationInvite(button);
   if (button.dataset.teamCopy && teamSession?.invites) {
     const input = button.closest('li').querySelector('input');
     const copy = navigator.clipboard?.writeText(input.value);
@@ -4459,6 +4490,21 @@ document.addEventListener('click', event => {
     else select();
   }
 });
+
+async function issueStationInvite(button) {
+  if (!teamCanWrite()) return;
+  const session = teamSession;
+  const service = button.dataset.stationInvite;
+  const replace = Boolean(sharedFlight.stationServices?.[service]);
+  button.disabled = true;
+  await sendTeamOperation({ kind: 'station-invite', service, replace }, {
+    onSuccess({ stationInvite }) {
+      (session.invites ??= {})[stationInvite.role] = stationInvite.token;
+      rememberTeam();
+    },
+  });
+  if (teamSession === session) teamDialogBody();
+}
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && teamSession) {
     clearTimeout(teamTimer);
@@ -4829,6 +4875,19 @@ document.addEventListener('click', event => {
   if (button.hasAttribute('data-retry-technical-photo')) void loadTechnicalPhoto(button.closest('[data-technical-image]'));
 });
 
+function technicalResponseTimeline(tracking) {
+  if (!tracking.responses?.length) return '';
+  return '<ol class="timeline">' + tracking.responses.map(response => '<li><strong>' + technicalResponseStatuses[response.status] +
+    '</strong><p>' + escapeText(response.note) + '</p><small class="hint">Техслужба · ' + shortUTC(response.at) + ' UTC</small></li>').join('') + '</ol>';
+}
+
+function technicalResponseReport(trip, leg) {
+  const rows = technicalRecords(activeBriefing(), trip, leg).filter(record => record.tracking.responses?.length);
+  return rows.length ? '<h3>Ответы технической службы</h3>' + rows.map(({ entry, aircraft, tracking }) =>
+    '<h4>' + escapeText(aircraft) + ' · ' + journalEntryLabel(entry) + '</h4><p>' + escapeText(entry.note) + '</p>' +
+    technicalResponseTimeline(tracking)).join('') : '';
+}
+
 function technicalHandoverSection(model, incoming) {
   const leg = incoming ? view.leg - 1 : view.leg;
   if (leg < 0) return '';
@@ -4845,18 +4904,19 @@ function technicalHandoverSection(model, incoming) {
     (storageReady && teamCanWrite() ? '' : ' disabled') + '>' + label + '</button>';
   const renderRecord = ({ entry, aircraft, tracking }) => {
     const { sent, received, review, revision } = tracking;
+    const maintenance = sharedFlight?.stationServices?.maintenance;
     const reviewed = review?.revision === revision;
     const marks = [
       sent ? 'Передал ЦУП · ' + shortUTC(sent.at) + ' UTC' : 'Ожидает передачи в техслужбу',
-      received ? 'ЦУП зарегистрировал получение техслужбой · ' + shortUTC(received.at) + ' UTC' :
+      received ? (received.actor === 'maintenance' ? 'Приняла техслужба · ' : 'ЦУП зарегистрировал получение техслужбой · ') + shortUTC(received.at) + ' UTC' :
         sent ? 'Ожидается подтверждение получения' : '',
       reviewed ? 'КВС ознакомился на следующем плече · ' + shortUTC(review.at) + ' UTC' :
         review ? 'Требуется повторное ознакомление КВС' : '',
     ].filter(Boolean);
     let controls = '';
     if (model.dispatch && aircraft) {
-      if (!sent) controls = action('technical-send', 'Отметить передачу в техслужбу', entry.id, revision);
-      else if (!received) controls = action('technical-receive', 'Отметить получение техслужбой', entry.id, revision);
+      if (!sent) controls = action('technical-send', maintenance ? 'Передать в техслужбу' : 'Отметить передачу в техслужбу', entry.id, revision);
+      else if (!received && !maintenance) controls = action('technical-receive', 'Отметить получение техслужбой', entry.id, revision);
     } else if (incoming && view.role === 'captain' && sent && !reviewed && knownCurrent && !model.old) {
       controls = action('technical-read', 'Ознакомился на этом плече', entry.id, revision);
     }
@@ -4865,6 +4925,7 @@ function technicalHandoverSection(model, incoming) {
       'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p>' +
       (entry.category ? '<p><strong>' + journalEntryLabel(entry) + '</strong></p>' : '') + '<p>' + escapeText(entry.note) + '</p>' +
       technicalEntryPhoto(entry, leg) +
+      technicalResponseTimeline(tracking) +
       '<p class="hint">Отметки приложения</p><ul class="handover-marks">' +
       marks.map(mark => '<li>' + mark + '</li>').join('') + '</ul>' + (controls ? '<div class="inline-actions">' + controls + '</div>' : '') + '</li>';
   };
@@ -4897,6 +4958,93 @@ document.addEventListener('click', async event => {
   await persistCrew();
   render();
   byId('feedback').textContent = 'Отметка о передаче замечания сохранена.';
+});
+
+function renderStationDesk() {
+  const desk = byId('station-desk');
+  const station = isStationRole(teamSession?.role);
+  byId('roles').hidden = station;
+  byId('app-shell').hidden = station;
+  desk.hidden = !station;
+  if (!station) {
+    if (desk.hasChildNodes()) desk.replaceChildren();
+    return false;
+  }
+  const { type } = sharedFlight;
+  const role = teamSession.role;
+  const flight = flightLabel(flightForType(type).id);
+  document.title = memberLabel(type, role) + ' · ' + flight;
+  desk.innerHTML = '<div class="training"><strong>Учебная демоверсия</strong><span id="station-connection" role="status"></span>' +
+    '<button type="button" class="action" data-team-leave>Выйти из комнаты</button><span id="station-feedback" role="status"></span></div>' +
+    '<section class="main-panel"><div class="content"><div class="content-heading"><div><h1>' + memberLabel(type, role) + '</h1><p class="hint">' +
+    flight + ' · ' + fleet[type].type + ' · UTC</p></div></div>' + sharedFlight.station.map((data, leg) =>
+      '<section class="ops-section" aria-labelledby="station-leg-' + leg + '"><h2 id="station-leg-' + leg + '">Плечо ' + (leg + 1) + ' · ' +
+      legs[leg].origin + ' → ' + legs[leg].destination + '</h2>' +
+      (role === 'maintenance' ? stationTechnicalCases(data.cases, leg) : stationFuelOrder(data, leg)) + '</section>').join('') + '</div></section>';
+  renderTeamStatus();
+  watchTechnicalPhotos();
+  return true;
+}
+
+function stationForm(kind, leg, key, revision, body, label) {
+  return '<form class="ops-form" data-team-draft data-form="' + kind + '" data-draft-key="' + escapeText(key) +
+    '" data-source-leg="' + leg + '" data-revision="' + revision + '">' + body +
+    (teamCanWrite() ? submit(label) : '<button type="submit" class="action primary" disabled>' + label + '</button>') + closeDraft + formMessage + '</form>';
+}
+
+function stationTechnicalCases(cases, leg) {
+  if (!cases.length) return '<p class="hint">ЦУП ещё не передал замечания по этому плечу.</p>';
+  return '<ul class="handover-records">' + cases.map(({ aircraft, entry, tracking }) => {
+    const { sent, received, revision } = tracking;
+    let control = '';
+    if (!received) {
+      control = '<button type="button" class="action primary" data-tech-action="technical-receive" data-source-leg="' + leg +
+        '" data-entry="' + entry.id + '" data-revision="' + revision + '"' + (teamCanWrite() && storageReady ? '' : ' disabled') + '>Принять замечание</button>';
+    } else {
+      control = stationForm('technical-respond', leg, leg + ':' + entry.id, revision,
+        choose('status', 'Статус работы', technicalResponseStatuses, 'Выберите статус') +
+        textarea('note', 'Комментарий техслужбы', '', 1000), 'Отправить ответ техслужбы');
+    }
+    return '<li><h3>' + escapeText(aircraft) + ' · ' + journalEntryLabel(entry) + '</h3><p class="hint">Передал ЦУП · ' + shortUTC(sent.at) +
+      ' UTC' + (entry.package ? ' · пакет записи v' + entry.package : '') + '</p><p>' + escapeText(entry.note) + '</p>' +
+      technicalEntryPhoto(entry, leg) + (received ? '<p class="hint">Получение зарегистрировано · ' + shortUTC(received.at) + ' UTC</p>' : '') +
+      technicalResponseTimeline(tracking) + control + '</li>';
+  }).join('') + '</ul><p class="hint">Учебные ответы передаются экипажу и ЦУП. Допуск ВС оформляется в техническом журнале.</p>';
+}
+
+function stationFuelOrder({ closed, order }, leg) {
+  if (!order) return '<p class="hint">Ожидается принятая ЦУП заявка по актуальному пакету.</p>';
+  const rows = [['Заявка', '№ ' + order.number + ' · ' + order.aircraft + ' · пакет v' + order.package],
+    ['К заправке', kg(order.uplift)], ['Требуемый остаток', kg(order.target)], ['Принял ЦУП', shortUTC(order.received.at) + ' UTC']];
+  if (order.delivery) rows.push(['Выдано', kg(order.delivery.amount)], ['Номер учебного чека', escapeText(order.delivery.receipt)],
+    ['Факт зарегистрирован', shortUTC(order.delivery.at) + ' UTC']);
+  if (order.verification) rows.push(['Экипаж сверил', shortUTC(order.verification.at) + ' UTC']);
+  const control = closed || order.delivery ? '' : stationForm('fuel-deliver', leg, String(leg), order.number,
+    '<div class="input-grid">' + kgInput('amount', 'Выдано по чеку, кг', '') +
+    input('receipt', 'Номер учебного чека', '', 'text', 'required maxlength="64"') + '</div>', 'Передать факт заправки');
+  return fields(rows, 'Принятая топливная заявка') + control;
+}
+
+document.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!isStationRole(teamSession?.role) || !form.closest('#station-desk')) return;
+  event.preventDefault();
+  if (!teamCanWrite()) return;
+  const kind = form.dataset.form;
+  const leg = Number(form.dataset.sourceLeg);
+  const previous = Number(form.dataset.revision);
+  const button = form.querySelector('button[type=submit]');
+  try {
+    const entry = Object.fromEntries(new FormData(form));
+    const values = kind === 'fuel-deliver' ? readFuelDelivery(entry) : entry;
+    if (kind === 'technical-respond' && (!Object.hasOwn(technicalResponseStatuses, values.status) || !values.note.trim())) {
+      throw new Error('Выберите статус и добавьте комментарий техслужбы.');
+    }
+    button.disabled = true;
+    const id = kind === 'technical-respond' ? form.dataset.draftKey.split(':')[1] : undefined;
+    await sendTeamOperation({ kind, leg, previous, id, values }, { onSuccess() { delete form.dataset.unsaved; } });
+  } catch (error) { badgeStatus(form, error.message); }
+  finally { if (button.isConnected) button.disabled = !teamCanWrite(); }
 });
 
 const view = { flightId: 'DEMO707', get type() { return demoFlights[this.flightId].type; }, leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
@@ -5246,6 +5394,7 @@ function scenarios(model) {
 }
 
 function render() {
+  if (renderStationDesk()) return;
   const model = details();
   const briefing = view.phase === 'briefing';
   renderNavigation();

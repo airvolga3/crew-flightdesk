@@ -1,3 +1,16 @@
+function technicalResponseTimeline(tracking) {
+  if (!tracking.responses?.length) return '';
+  return '<ol class="timeline">' + tracking.responses.map(response => '<li><strong>' + technicalResponseStatuses[response.status] +
+    '</strong><p>' + escapeText(response.note) + '</p><small class="hint">Техслужба · ' + shortUTC(response.at) + ' UTC</small></li>').join('') + '</ol>';
+}
+
+function technicalResponseReport(trip, leg) {
+  const rows = technicalRecords(activeBriefing(), trip, leg).filter(record => record.tracking.responses?.length);
+  return rows.length ? '<h3>Ответы технической службы</h3>' + rows.map(({ entry, aircraft, tracking }) =>
+    '<h4>' + escapeText(aircraft) + ' · ' + journalEntryLabel(entry) + '</h4><p>' + escapeText(entry.note) + '</p>' +
+    technicalResponseTimeline(tracking)).join('') : '';
+}
+
 function technicalHandoverSection(model, incoming) {
   const leg = incoming ? view.leg - 1 : view.leg;
   if (leg < 0) return '';
@@ -14,18 +27,19 @@ function technicalHandoverSection(model, incoming) {
     (storageReady && teamCanWrite() ? '' : ' disabled') + '>' + label + '</button>';
   const renderRecord = ({ entry, aircraft, tracking }) => {
     const { sent, received, review, revision } = tracking;
+    const maintenance = sharedFlight?.stationServices?.maintenance;
     const reviewed = review?.revision === revision;
     const marks = [
       sent ? 'Передал ЦУП · ' + shortUTC(sent.at) + ' UTC' : 'Ожидает передачи в техслужбу',
-      received ? 'ЦУП зарегистрировал получение техслужбой · ' + shortUTC(received.at) + ' UTC' :
+      received ? (received.actor === 'maintenance' ? 'Приняла техслужба · ' : 'ЦУП зарегистрировал получение техслужбой · ') + shortUTC(received.at) + ' UTC' :
         sent ? 'Ожидается подтверждение получения' : '',
       reviewed ? 'КВС ознакомился на следующем плече · ' + shortUTC(review.at) + ' UTC' :
         review ? 'Требуется повторное ознакомление КВС' : '',
     ].filter(Boolean);
     let controls = '';
     if (model.dispatch && aircraft) {
-      if (!sent) controls = action('technical-send', 'Отметить передачу в техслужбу', entry.id, revision);
-      else if (!received) controls = action('technical-receive', 'Отметить получение техслужбой', entry.id, revision);
+      if (!sent) controls = action('technical-send', maintenance ? 'Передать в техслужбу' : 'Отметить передачу в техслужбу', entry.id, revision);
+      else if (!received && !maintenance) controls = action('technical-receive', 'Отметить получение техслужбой', entry.id, revision);
     } else if (incoming && view.role === 'captain' && sent && !reviewed && knownCurrent && !model.old) {
       controls = action('technical-read', 'Ознакомился на этом плече', entry.id, revision);
     }
@@ -34,6 +48,7 @@ function technicalHandoverSection(model, incoming) {
       'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p>' +
       (entry.category ? '<p><strong>' + journalEntryLabel(entry) + '</strong></p>' : '') + '<p>' + escapeText(entry.note) + '</p>' +
       technicalEntryPhoto(entry, leg) +
+      technicalResponseTimeline(tracking) +
       '<p class="hint">Отметки приложения</p><ul class="handover-marks">' +
       marks.map(mark => '<li>' + mark + '</li>').join('') + '</ul>' + (controls ? '<div class="inline-actions">' + controls + '</div>' : '') + '</li>';
   };

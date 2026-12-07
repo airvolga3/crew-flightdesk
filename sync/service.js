@@ -29,8 +29,9 @@ function applySharedOperation(room, role, op, at) {
     return applyDutyCheckin(type, role, op.id, op.action, at, room.duty);
   }
   const { leg } = op;
-  if (!Number.isInteger(leg) || !legs[leg] || (role !== 'ground' && !briefing.devices[role])) return false;
-  if (technicalOperations.has(op.kind)) return applyTechnicalOperation(briefing, room.journeys[leg], role, op, at);
+  if (!Number.isInteger(leg) || !legs[leg] || (role !== 'ground' && !isStationRole(role) && !briefing.devices[role])) return false;
+  if (isStationRole(role) && !(role === 'maintenance' ? ['technical-receive', 'technical-respond'].includes(op.kind) : op.kind === 'fuel-deliver')) return false;
+  if (technicalOperations.has(op.kind)) return applyTechnicalOperation(briefing, room.journeys[leg], role, op, at, room.stationServices);
   if (fuelOperations.has(op.kind)) {
     try { return applyFuelOperation(room, role, op, at); }
     catch (error) { return { error: error.message }; }
@@ -67,6 +68,7 @@ function readRoomState(row) {
   const flight = JSON.parse(row.state);
   flight.journeys ??= legs.map(newSharedJourney);
   flight.duty ??= {};
+  flight.stationServices = activeStationServices(JSON.parse(row.auth));
   // Recover the published historical package even in rooms closed before leg-scoped replacement existed.
   const { briefing } = flight;
   flight.journeys.forEach((trip, leg) => {
@@ -87,7 +89,8 @@ function readRoomState(row) {
 }
 
 function publicState(row, role) {
-  return { role, seq: row.seq, expires: row.expires, flight: readRoomState(row) };
+  const flight = readRoomState(row);
+  return { role, seq: row.seq, expires: row.expires, flight: isStationRole(role) ? stationFlight(flight, role) : flight };
 }
 
 async function parseBody(request, limit = 8192) {
@@ -175,7 +178,9 @@ function createSyncService(store, photos) {
     if (match[2] !== undefined) {
       if (request.method !== 'GET') return json({ error: 'Метод не поддерживается.' }, 405);
       const [, , leg, entryId] = match;
-      const entry = journalIdPattern.test(entryId) && readRoomState(first).journeys[leg].entries.find(item => item.id === entryId);
+      const state = readRoomState(first);
+      const visible = !isStationRole(role) || (role === 'maintenance' && state.briefing.technical?.[leg]?.[entryId]?.sent);
+      const entry = visible && journalIdPattern.test(entryId) && state.journeys[leg].entries.find(item => item.id === entryId);
       if (!entry?.photo) return json({ error: 'Фото не найдено.' }, 404);
       const image = await photos.get(technicalPhotoKey(id, leg, entryId, entry.photo));
       return image ? new Response(image, { headers: { ...headers, 'Content-Type': 'image/jpeg' } }) : json({ error: 'Фото не найдено.' }, 404);
@@ -188,6 +193,14 @@ function createSyncService(store, photos) {
     let operation;
     try { operation = await parseBody(request, operationLimit); } catch { return json({ error: 'Неверные данные действия.' }, 400); }
     delete operation.photo;
+    let stationInvite, stationDigest;
+    if (operation.kind === 'station-invite') {
+      if (role !== 'ground' || typeof operation.service !== 'string' || !isStationRole(operation.service) || typeof operation.replace !== 'boolean') {
+        return json({ error: 'Учебные ссылки служб выпускает ЦУП.', ...publicState(first, role) }, 409);
+      }
+      stationInvite = { role: operation.service, token: tokenBytes(24) };
+      stationDigest = await tokenDigest(stationInvite.token);
+    }
     let photoBytes;
     if (operation.photoData !== undefined) {
       if (role === 'ground' || operation.kind !== 'journal' || operation.values?.kind !== 'tech' ||
@@ -201,6 +214,21 @@ function createSyncService(store, photos) {
 
     let row = first;
     for (let attempt = 0; attempt < 4; attempt++) {
+      const auth = JSON.parse(row.auth);
+      if (auth[digest] !== role) return json({ error: 'Приглашение больше недействительно.' }, 403);
+      if (stationInvite) {
+        const previous = Object.keys(auth).find(key => auth[key] === stationInvite.role);
+        if (Boolean(previous) !== operation.replace) {
+          return json({ error: 'Статус ссылки изменился. Проверьте раздел приглашений.', ...publicState(row, role) }, 409);
+        }
+        if (previous) delete auth[previous];
+        auth[stationDigest] = stationInvite.role;
+        const updated = { ...row, seq: row.seq + 1, auth: JSON.stringify(auth) };
+        if (await store.replace(updated, row.seq)) return json({ ...publicState(updated, role), stationInvite });
+        row = await store.get(id);
+        if (!row || row.expires <= Date.now()) return json({ error: 'Комната закрылась.' }, 403);
+        continue;
+      }
       const room = readRoomState(row);
       const applied = applySharedOperation(room, role, operation, new Date().toISOString());
       if (applied === 'unchanged') return json(publicState(row, role));

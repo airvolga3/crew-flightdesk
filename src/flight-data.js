@@ -66,8 +66,12 @@ function memberName(type, id) { return flightForType(type).crew[id]; }
 function assignedMemberLabel(type, member) {
   return member.label + ' · ' + memberName(type, member.id);
 }
+const stationRoles = { maintenance: 'Техслужба', fueler: 'Служба заправки' };
+const isStationRole = role => Object.hasOwn(stationRoles, role);
+
 function memberLabel(type, role) {
   if (role === 'ground') return 'ЦУП';
+  if (isStationRole(role)) return stationRoles[role];
   const member = members(type).find(entry => entry.id === role);
   if (member) return assignedMemberLabel(type, member);
 }

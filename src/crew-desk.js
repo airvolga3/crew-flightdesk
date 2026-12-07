@@ -260,7 +260,7 @@ function writeActual(trip, next, author, at) {
 document.addEventListener('submit',async event => {
   const form = event.target;
   const kind = form.dataset.form;
-  if (!kind) return;
+  if (!kind || isStationRole(teamSession?.role)) return;
   event.preventDefault();
   if (kind === 'operational-fuel-submit' || kind === 'operational-fuel-deliver') {
     if (!writing && !form.querySelector('button[type=submit]').disabled) await saveTeamFuelForm(form);
@@ -377,7 +377,8 @@ function reportHtml(model) {
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
       (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
-      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) + fuelOrderReport(trip, current(activeBriefing(), i), i) + routeProposalReport(trip) +
+      '<h3>Журнал экипажа</h3>' + journalTable(trip, i, true) + technicalResponseReport(trip, i) +
+      fuelOrderReport(trip, current(activeBriefing(), i), i) + routeProposalReport(trip) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
       '<h3>Опись приложений</h3>' + (originals ? '<ul>' + originals + '</ul>' : '<p>Вложений пока нет.</p>') +
       (trip.debrief ? '<h3>Комментарий экипажа</h3><p>' + escapeText(trip.debrief) + '</p>' : '') + '</section>';
