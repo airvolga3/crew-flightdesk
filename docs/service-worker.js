@@ -1,5 +1,5 @@
 const prefix = 'demo707-shell:' + new URL(self.registration.scope).pathname + ':';
-const name = prefix + '596c005decaa09';
+const name = prefix + 'fdf46580d62b22';
 const shell = ['./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', event => {

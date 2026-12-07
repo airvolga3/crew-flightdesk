@@ -51,6 +51,7 @@ async function startCrewStorage() {
         if (drafts) plannerDrafts[type] = drafts;
         if (previous.dutyCheckins?.[type]) dutyCheckins[type] = previous.dutyCheckins[type];
         if (previous.preparationChecks?.[type]) preparationChecks[type] = previous.preparationChecks[type];
+        if (previous.briefingDecisions?.[type]) briefingDecisions[type] = previous.briefingDecisions[type];
       }
       state = sessions.get(view.type);
     }
@@ -92,7 +93,7 @@ function persistCrew(withFiles = []) {
       transaction.oncomplete = () => finish(true);
       transaction.onabort = () => finish(false);
       const stateStore = transaction.objectStore('state');
-      stateStore.put({ schema: 1, briefings: Object.fromEntries(sessions), journeys, plannerDrafts, dutyCheckins, preparationChecks }, 'flight');
+      stateStore.put({ schema: 1, briefings: Object.fromEntries(sessions), journeys, plannerDrafts, dutyCheckins, preparationChecks, briefingDecisions }, 'flight');
       const filesStore = transaction.objectStore('files');
       for (const { id, bytes, mime } of staged) filesStore.put({ bytes,mime }, id);
     } catch {

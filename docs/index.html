@@ -661,6 +661,19 @@ dialog::backdrop { background: #081810bb; }
   .prep-control { display: flex; flex-wrap: wrap; align-items: center; }
 }
 
+.briefing-decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(255px,100%),1fr)); gap: 9px; margin-block: 12px; }
+.briefing-decision { min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--input); }
+.briefing-decision h3 { margin: 0 0 5px; }
+.briefing-decision p { margin-block: 4px; }
+.pf-pm-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px,100%),1fr)); gap: 7px; margin-block: 8px; }
+.pf-pm-pair > div { background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 7px 8px; }
+.pf-pm-pair dd { font-weight: 690; margin: 1px 0; overflow-wrap: anywhere; }
+.pf-pm-pair span { font-size: 13px; color: var(--muted); }
+.pf-pm-form { margin-top: 6px; padding: 0; border: 0; background: transparent; }
+.pf-pm-form .action { margin-top: 6px; }
+.ofp-confirmed { color: var(--teal); }
+#document-detail .ofp-decision { margin-top: 14px; }
+
 .winter-ornament { display: none; }
 
 :root[data-view-theme="winter"] {
@@ -975,7 +988,7 @@ dialog::backdrop { background: #081810bb; }
 <div class="sr" id="feedback" aria-live="polite" aria-atomic="true"></div>
 <dialog id="document-dialog" class="doc-dialog" aria-labelledby="document-title">
   <div id="document-detail"></div>
-  <form method="dialog" class="dialog-actions"><button class="action">Закрыть документ</button><a class="action download" id="download-document" download>Скачать документ</a></form>
+  <form method="dialog" class="dialog-actions"><button class="action">Закрыть документ</button><a class="action download" id="download-document" download>Скачать документ</a><button type="button" class="action primary" data-ofp-confirm id="confirm-current-ofp" hidden>Подтвердить этот OFP</button></form>
 </dialog>
 <dialog id="attachment-dialog" aria-labelledby="attachment-name">
   <h2 id="attachment-name"></h2><div id="attachment-detail"></div>
@@ -1216,7 +1229,7 @@ function ofpContents(pack, legIndex) {
     ['Руление', kg(fuel.taxi)], ['Маршрутное', kg(fuel.trip)], ['Контингентное', kg(fuel.contingency)],
     ['На запасной', kg(fuel.alternate)], ['Финальный резерв', kg(fuel.reserve)],
     ['Плановая заправка на стоянке', kg(fuel.block)], ['На взлёте', kg(fuel.takeoff)],
-    ['Плановый остаток на посадке', kg(arrive.remaining)], ['Подтверждение КВС', 'Учебный расчёт. Поле принятия OFP не заполняется.'],
+    ['Плановый остаток на посадке', kg(arrive.remaining)], ['Подтверждение КВС', 'Учебное подтверждение этой редакции оформляется отдельным действием в карточке OFP.'],
   ], 'Баланс топлива · пример');
 }
 
@@ -1412,6 +1425,18 @@ function apply(state, action, context) {
         ...latest, number: latest.number + 1, at: time, load, cargoMass: load.mass, docs, loadChange: true,
         reason: 'Выпущена новая загрузочная ведомость',
         detail,
+      });
+      return true;
+    }
+    const previousOfp = latest.docs.find(doc => doc.id === 'ofp');
+    if (action === 'release-ofp' && previousOfp?.status === 'review-needed') {
+      const time = nextTime(state);
+      const docs = latest.docs.map(doc => doc === previousOfp ?
+        { ...doc, version: doc.version + 1, at: time, status: 'issued' } : { ...doc });
+      state.versions[leg].push({
+        ...latest, number: latest.number + 1, at: time, docs,
+        reason: 'Выпущена новая редакция учебного OFP',
+        detail: 'ЦУП повторно выпустил учебный OFP после сверки загрузки. Расчётные параметры сценария сохранены.',
       });
       return true;
     }
@@ -2019,11 +2044,128 @@ function dutyReport(plan) {
       'От явки до передачи итогов') + '</section>';
 }
 
+const newBriefingDecision = () => ({ assignment: null, confirmations: [] });
+const briefingDecisions = Object.fromEntries(Object.keys(fleet).map(type => [
+  type, legs.map(newBriefingDecision),
+]));
+const pilotRoles = ['captain', 'firstOfficer'];
+
+function assignPilotDuties(type, leg, actor, pf, at) {
+  const decision = briefingDecisions[type]?.[leg];
+  if (!decision || actor !== 'captain' || !pilotRoles.includes(pf) || decision.assignment?.pf === pf) return false;
+  const pm = pilotRoles.find(role => role !== pf);
+  decision.assignment = { pf, pm, at, revision: (decision.assignment?.revision ?? 0) + 1 };
+  return true;
+}
+
+function pilotDuty(type, leg, role) {
+  const assignment = briefingDecisions[type]?.[leg]?.assignment;
+  if (assignment?.pf === role) return 'PF';
+  if (assignment?.pm === role) return 'PM';
+  return null;
+}
+
+function ofpDocument(pack) { return pack.docs.find(doc => doc.id === 'ofp'); }
+
+function ofpKey(pack, leg) {
+  const ofp = ofpDocument(pack);
+  return JSON.stringify([pack.type, leg, pack.aircraft, pack.number, ofp?.version, ofp?.at, ofp?.status,
+    pack.load?.revision ?? null, pack.cargoMass]);
+}
+
+function currentOfpConfirmation(pack, leg) {
+  const record = briefingDecisions[pack.type][leg].confirmations.at(-1);
+  return ofpDocument(pack)?.status === 'issued' && record?.key === ofpKey(pack, leg) ? record : null;
+}
+
+function mayConfirmOfp(model, actor) {
+  return actor === 'captain' && model.device?.online && !model.old && !model.loadUpdate &&
+    ofpDocument(model.pack)?.status === 'issued';
+}
+
+function confirmBriefingOfp(model, leg, actor, openKey, at) {
+  if (!mayConfirmOfp(model, actor) || openKey !== ofpKey(model.pack, leg) ||
+      currentOfpConfirmation(model.pack, leg)) return false;
+  const { pack } = model;
+  briefingDecisions[pack.type][leg].confirmations.push({
+    key: openKey, actor, at, aircraft: pack.aircraft, package: pack.number, revision: ofpDocument(pack).version,
+  });
+  return true;
+}
+
+function pfPmSection(type, leg) {
+  const assignment = briefingDecisions[type][leg].assignment;
+  const card = (code, description, role) => '<div><dt>' + code + ' · ' + description + '</dt><dd>' +
+    (role ? memberName(type, role) : 'Ожидает назначения') + '</dd>' +
+    (role ? '<span>' + (role === 'captain' ? 'КВС' : 'Второй пилот') + '</span>' : '') + '</div>';
+  const form = view.role === 'captain' ?
+    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>Кто выполняет роль PF<select name="pilot" required>' +
+    '<option value="">Выберите пилота</option>' +
+    pilotRoles.map(role => '<option value="' + role + '"' + (assignment?.pf === role ? ' selected' : '') + '>' +
+      memberLabel(type, role) + '</option>').join('') + '</select></label>' +
+    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
+  return '<section class="briefing-decision pf-pm-section"><h3>PF и PM на плече ' + (leg + 1) + '</h3>' +
+    '<dl class="pf-pm-pair">' + card('PF', 'пилотирует', assignment?.pf) +
+    card('PM', 'контролирует', assignment?.pm) + '</dl>' +
+    (assignment ? '<p class="hint">Назначено КВС · ' + shortUTC(assignment.at) + ' UTC</p>' :
+      '<p class="hint">Назначение появится после брифинга КВС.</p>') + form + '</section>';
+}
+
+function ofpConfirmationSection(model, leg, inDocument = false) {
+  const { pack } = model;
+  const doc = ofpDocument(pack);
+  const record = currentOfpConfirmation(pack, leg);
+  const last = briefingDecisions[pack.type][leg].confirmations.at(-1);
+  const offline = !model.dispatch && !model.device.online;
+  const stale = model.old || model.loadUpdate;
+  const approved = record && !stale;
+  const label = stale ? 'Пакет требует синхронизации' : doc.status !== 'issued' ?
+    'Ожидается выпущенный OFP' : approved ? (offline ? 'Подтверждён в сохранённой копии' : 'Подтверждён КВС') :
+    last ? 'Требуется новое подтверждение' : 'Ожидается подтверждение КВС';
+  const stamped = approved ? 'КВС · ' + memberName(pack.type, record.actor) + ' · ' + shortUTC(record.at) + ' UTC' :
+    last ? 'Предыдущее подтверждение · пакет ' + ver(last.package) + ' · OFP ред. ' + last.revision +
+      ' · ' + last.aircraft + ' · ' + shortUTC(last.at) + ' UTC' : '';
+  const control = inDocument ? '' : '<button type="button" class="action" data-doc="ofp">Открыть OFP</button>';
+  return '<section class="briefing-decision ofp-decision" aria-label="Подтверждение OFP"><h3>Подтверждение OFP</h3>' +
+    '<p class="hint">Плечо ' + (leg + 1) + ' · пакет ' + ver(pack.number) + ' · OFP ред. ' + doc.version + ' · ' +
+    pack.aircraft + '</p><strong class="' + (approved ? 'ofp-confirmed' : '') + '">' + label + '</strong>' +
+    (stamped ? '<p class="hint">' + stamped + '</p>' : '') +
+    (offline && inDocument ? '<p class="hint">Для новой отметки КВС нужна связь с ЦУП.</p>' : '') +
+    (control ? '<div class="inline-actions">' + control + '</div>' : '') + '</section>';
+}
+
+function savePilotDuties(form) {
+  if (!storageReady || view.phase !== 'briefing' || view.tab !== 'overview' || !form.reportValidity()) return;
+  if (!assignPilotDuties(view.type, view.leg, view.role, form.elements.pilot.value, new Date().toISOString())) return;
+  renderContent(details());
+  byId('assign-pilot-duties').querySelector('button').focus({ preventScroll: true });
+  byId('feedback').textContent = 'PF и PM назначены для этого плеча.';
+  void persistCrew();
+}
+
+function saveOfpConfirmation() {
+  const dialog = byId('document-dialog');
+  if (!storageReady || !dialog.open) return;
+  const model = details();
+  if (!confirmBriefingOfp(model, view.leg, view.role, dialog.dataset.ofpKey, new Date().toISOString())) {
+    renderDocument('ofp');
+    return;
+  }
+  render();
+  renderDocument('ofp');
+  dialog.querySelector('form button').focus({ preventScroll: true });
+  byId('feedback').textContent = 'КВС подтвердил актуальный OFP.';
+  void persistCrew();
+}
+
 const preparationChecks = Object.fromEntries(Object.keys(fleet).map(type => [type, [{}, {}]]));
 
 const preparationTasks = {
   package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и назначение экипажа.', ['dispatch', 'crew']],
-  briefing: ['Распределить задачи на брифинге', 'Согласуйте, кто ведёт и кто контролирует полёт и кто обрабатывает поздние изменения.', ['crew']],
+  pfDeparture: ['PF · Подготовить брифинг вылета', 'Сформулируйте план вылета по OFP и материалам аэродрома.', ['ofp', 'airports']],
+  pfRoute: ['PF · Обсудить план маршрута и запасной', 'Выделите точки, условия и ограничения, которые обсудите с PM.', ['route', 'weather', 'notam']],
+  pmCrosscheck: ['PM · Перекрёстно сверить план ОВД и OFP', 'Сопоставьте идентификатор рейса, маршруты и запасной перед брифингом.', ['fpl', 'ofp']],
+  pmUpdates: ['PM · Сверить поздние изменения', 'Сопоставьте последнюю ведомость, NOTAM и изменения полётного задания с данными, которые обсуждает экипаж.', ['dispatch', 'loadsheet', 'notam']],
   ofp: ['Сверить OFP и топливный план', 'Сопоставьте маршрут, запасной и топливные данные в двух документах.', ['ofp', 'fuel']],
   meteo: ['Сверить погоду и NOTAM', 'Откройте сводки вылета, назначения и запасного для плановых времён.', ['weather', 'notam']],
   load: ['Проверить редакцию загрузки и NOTOC', 'Сверьте борт, номер ведомости и уведомление командиру.', ['loadsheet', 'notoc']],
@@ -2043,8 +2185,8 @@ const preparationTasks = {
 };
 
 const preparationRoles = {
-  captain: ['briefing', 'ofp', 'meteo', 'load', 'tech'],
-  firstOfficer: ['pilotRoute', 'meteo', 'load', 'performance'],
+  captain: ['ofp', 'meteo', 'load', 'tech'],
+  firstOfficer: ['meteo', 'load', 'performance'],
   navigator: ['navLog', 'alternates', 'pilotRoute'],
   radio: ['radioId', 'radioPlan', 'radioUpdates'],
   engineer: ['tech', 'fuel', 'loadingFact'],
@@ -2053,20 +2195,28 @@ const preparationRoles = {
   technician: ['station', 'equipment'],
 };
 
-function preparationItems(type, role) {
+const pilotPreparation = { PF: ['pfDeparture', 'pfRoute'], PM: ['pmCrosscheck', 'pmUpdates'] };
+
+function preparationItems(type, role, leg = 0) {
   const member = members(type).find(candidate => candidate.id === role);
   if (!member) return [];
   const profile = preparationRoles[role] ??
     (member.label.startsWith('Бортоператор') ? preparationRoles.loadOperator : preparationRoles.technician);
-  return ['package', ...profile];
+  const duty = pilotDuty(type, leg, role);
+  return ['package', ...profile, ...(pilotPreparation[duty] ?? [])];
 }
 
 function preparationItem(pack, leg, role, id) {
   const [label, hint, sourceIds] = preparationTasks[id];
   const sources = sourceIds.map(source => pack.docs.find(doc => doc.id === source));
   const pending = sources.filter(doc => doc?.status !== 'issued');
-  const revision = JSON.stringify([pack.aircraft, id === 'package' ? pack.number : null,
-    ...sources.map(doc => doc ? [doc.id, doc.version, doc.status, doc.at] : null)]);
+  const source = [pack.aircraft, id === 'package' ? pack.number : null,
+    ...sources.map(doc => doc ? [doc.id, doc.version, doc.status, doc.at] : null)];
+  if (/^(pf|pm)/.test(id)) {
+    const assignment = briefingDecisions[pack.type][leg].assignment;
+    source.push(assignment?.revision, assignment?.at);
+  }
+  const revision = JSON.stringify(source);
   const saved = preparationChecks[pack.type][leg][role]?.[id];
   return { id, label, hint, sources: sources.filter(Boolean), pending, revision,
     marked: saved && saved.revision === revision && !pending.length ? saved.at : null,
@@ -2074,7 +2224,7 @@ function preparationItem(pack, leg, role, id) {
 }
 
 function applyPreparationCheck(pack, leg, role, id, action, at) {
-  if (!preparationItems(pack.type, role).includes(id)) return false;
+  if (!preparationItems(pack.type, role, leg).includes(id)) return false;
   const item = preparationItem(pack, leg, role, id);
   const crew = preparationChecks[pack.type][leg];
   if (action === 'mark' && !item.marked && !item.pending.length) {
@@ -2092,22 +2242,27 @@ function preparationTeam(pack, leg, open) {
   const membersForLeg = members(pack.type);
   return '<details class="prep-team"' + (open ? ' open' : '') + '><summary>Чек-листы экипажа</summary><ul class="prep-roster">' +
     membersForLeg.map(member => {
-      const tasks = preparationItems(pack.type, member.id).map(id => preparationItem(pack, leg, member.id, id));
-      return '<li><span>' + assignedMemberLabel(pack.type, member) + '</span><strong>' +
+      const tasks = preparationItems(pack.type, member.id, leg).map(id => preparationItem(pack, leg, member.id, id));
+      const duty = pilotDuty(pack.type, leg, member.id);
+      return '<li><span>' + assignedMemberLabel(pack.type, member) + (duty ? ' · ' + duty : '') + '</span><strong>' +
         tasks.filter(task => task.marked).length + ' из ' + tasks.length + '</strong></li>';
     }).join('') + '</ul></details>';
 }
 
 function preparationChecklist(model, leg, teamOpen = false) {
   const { pack } = model;
-  const tasks = preparationItems(pack.type, view.role).map(id => preparationItem(pack, leg, view.role, id));
+  const tasks = preparationItems(pack.type, view.role, leg).map(id => preparationItem(pack, leg, view.role, id));
   const done = tasks.filter(task => task.marked).length;
+  const duty = pilotDuty(pack.type, leg, view.role);
   const outdated = model.old || model.loadUpdate;
   const team = model.dispatch || view.role === 'captain' ? preparationTeam(pack, leg, teamOpen || model.dispatch) : '';
   return '<section class="prep-checklist" aria-labelledby="prep-heading"><div class="prep-heading">' +
     '<h3 id="prep-heading">Чек-лист подготовки</h3><a href="#fuel-request-heading">К топливной заявке</a></div>' +
     '<p class="hint">Учебная сверка по пакету ' + ver(pack.number) + '. Штатные процедуры выполняются по документации эксплуатанта.</p>' +
-    (tasks.length ? '<div class="duty-progress"><div><strong>' + memberLabel(pack.type, view.role) + '</strong><span>' +
+    (pilotRoles.includes(view.role) && !duty ?
+      '<p class="hint">После назначения PF и PM на брифинге откроются пункты по вашей задаче на этом плече.</p>' : '') +
+    (tasks.length ? '<div class="duty-progress"><div><strong>' + memberLabel(pack.type, view.role) + (duty ? ' · ' + duty : '') +
+    '</strong><span>' +
     done + ' из ' + tasks.length + '</span></div><progress value="' + done + '" max="' + tasks.length +
     '" aria-label="Прогресс подготовки"></progress></div>' : '') +
     (outdated ? '<p class="hint">Получите актуальный пакет этого плеча для новых отметок.</p>' : '') +
@@ -2294,6 +2449,7 @@ async function startCrewStorage() {
         if (drafts) plannerDrafts[type] = drafts;
         if (previous.dutyCheckins?.[type]) dutyCheckins[type] = previous.dutyCheckins[type];
         if (previous.preparationChecks?.[type]) preparationChecks[type] = previous.preparationChecks[type];
+        if (previous.briefingDecisions?.[type]) briefingDecisions[type] = previous.briefingDecisions[type];
       }
       state = sessions.get(view.type);
     }
@@ -2335,7 +2491,7 @@ function persistCrew(withFiles = []) {
       transaction.oncomplete = () => finish(true);
       transaction.onabort = () => finish(false);
       const stateStore = transaction.objectStore('state');
-      stateStore.put({ schema: 1, briefings: Object.fromEntries(sessions), journeys, plannerDrafts, dutyCheckins, preparationChecks }, 'flight');
+      stateStore.put({ schema: 1, briefings: Object.fromEntries(sessions), journeys, plannerDrafts, dutyCheckins, preparationChecks, briefingDecisions }, 'flight');
       const filesStore = transaction.objectStore('files');
       for (const { id, bytes, mime } of staged) filesStore.put({ bytes,mime }, id);
     } catch {
@@ -3335,9 +3491,10 @@ function overview(model) {
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
   return review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
-    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-doc="ofp">Открыть OFP</button></div>' +
+    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
+    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +
@@ -3499,6 +3656,7 @@ function scenarios(model) {
   const controls = model.dispatch ?
     button('replace-aircraft', 'Заменить борт на обоих плечах', { disabled: model.pack.aircraft !== flightForType(model.pack.type).original }) +
     button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
+    (ofpDocument(model.pack)?.status === 'review-needed' ? button('release-ofp', 'Выпустить новую редакцию учебного OFP') : '') +
     button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) }) :
     button('show-ground', 'Перейти в ЦУП');
   return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
@@ -3546,6 +3704,7 @@ const messages = {
   online: 'Связь восстановлена.',
   'replace-aircraft': 'Новые версии пакетов опубликованы для обоих плеч.',
   'load-revision': 'Загрузочная ведомость опубликована для выбранного плеча.',
+  'release-ofp': 'Новая редакция учебного OFP опубликована.',
   'confirm-load': 'Служба загрузки подтвердила факт загрузки в демонстрации.',
   reset: 'Начальное состояние восстановлено.',
 };
@@ -3561,8 +3720,12 @@ function documentSection(doc, pack, legIndex) {
   const rendered = doc.id === 'route' ?
     '<img class="export-map" src="' + exportedMap(legIndex) + '" alt="Учебная карта плеча с точками и запасным аэродромом">' +
     '<p class="hint">Географическая основа Natural Earth.</p>' : '';
+  const confirmation = doc.id === 'ofp' ? currentOfpConfirmation(pack, legIndex) : null;
+  const confirmationNote = doc.id === 'ofp' ? '<p class="hint">' +
+    (confirmation ? 'Учебное подтверждение OFP · КВС ' + memberName(pack.type, confirmation.actor) +
+      ' · ' + shortUTC(confirmation.at) + ' UTC' : 'Учебная отметка КВС для этой редакции отсутствует.') + '</p>' : '';
   return '<section class="page"><p class="demo">Учебные данные · для разбора на земле · ' + doc.short + '</p><h2>' + doc.title + '</h2>' +
-    docMetadata(doc, pack, legIndex) + rendered + '<div class="document-body">' + documentBody(doc, pack, legIndex) + '</div></section>';
+    docMetadata(doc, pack, legIndex) + confirmationNote + rendered + '<div class="document-body">' + documentBody(doc, pack, legIndex) + '</div></section>';
 }
 
 let mapExportCache = new Map();
@@ -3596,7 +3759,7 @@ function makeDownload(anchor, model, docs) {
   anchor.download = flightForType(pack.type).id + '-leg' + (view.leg + 1) + '-v' + pack.number + '-' + (docs.length === 1 ? docs[0].id : 'package') + '.html';
 }
 
-function openDocument(id) {
+function renderDocument(id) {
   const model = details();
   const doc = model.pack.docs.find(item => item.id === id);
   const note = doc.status === 'withdrawn' ? notice('Документ отозван', 'Ожидается документ для борта ' + model.pack.aircraft + '.', 'danger') :
@@ -3607,10 +3770,24 @@ function openDocument(id) {
     exportedMap(view.leg) + '" alt="Учебная карта плеча">' : '';
   byId('document-detail').innerHTML = tag('Учебный документ · ' + doc.short, 'neutral') + '<h2 id="document-title">' +
     doc.title + '</h2>' + docMetadata(doc, model.pack, view.leg) + note + routeImage +
-    '<div class="document-body">' + documentBody(doc, model.pack, view.leg) + '</div>';
+    '<div class="document-body">' + documentBody(doc, model.pack, view.leg) + '</div>' +
+    (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
+  byId('document-dialog').dataset.ofpKey = id === 'ofp' ? ofpKey(model.pack, view.leg) : '';
+  byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady ||
+    !mayConfirmOfp(model, view.role) || Boolean(currentOfpConfirmation(model.pack, view.leg));
+}
+
+function openDocument(id) {
+  renderDocument(id);
   byId('document-dialog').showModal();
 }
+
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'assign-pilot-duties') return;
+  event.preventDefault();
+  savePilotDuties(event.target);
+});
 
 document.addEventListener('change', event => {
   const { id, value } = event.target;
@@ -3632,6 +3809,7 @@ document.addEventListener('change', event => {
 document.addEventListener('click', event => {
   const clicked = event.target.closest('button');
   if (!clicked) return;
+  if (clicked.hasAttribute('data-ofp-confirm')) { saveOfpConfirmation(); return; }
   if (clicked.dataset.dutyCheck) { changeDutyCheckin(clicked); return; }
   if (clicked.dataset.prepCheck) { changePreparationCheck(clicked); return; }
   const { leg, tab, doc, action, scope, point, phase, appearance } = clicked.dataset;
@@ -3649,6 +3827,7 @@ document.addEventListener('click', event => {
     resetPlannerView();
     state = createState(view.type);
     sessions.set(view.type, state);
+    briefingDecisions[view.type] = legs.map(newBriefingDecision);
     Object.assign(view, { leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
   } else if (action === 'show-ground') {
     view.role = 'ground';

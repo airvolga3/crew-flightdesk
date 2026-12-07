@@ -93,9 +93,10 @@ function overview(model) {
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
   return review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
-    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-doc="ofp">Открыть OFP</button></div>' +
+    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
+    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
     leg.purpose + '</dd></div></dl><p class="assignment-mission"><strong>' + flight.mission + '</strong> · ' + flight.exercise + '</p><section class="crew-assignment" aria-label="Состав экипажа">' +
@@ -257,6 +258,7 @@ function scenarios(model) {
   const controls = model.dispatch ?
     button('replace-aircraft', 'Заменить борт на обоих плечах', { disabled: model.pack.aircraft !== flightForType(model.pack.type).original }) +
     button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
+    (ofpDocument(model.pack)?.status === 'review-needed' ? button('release-ofp', 'Выпустить новую редакцию учебного OFP') : '') +
     button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) }) :
     button('show-ground', 'Перейти в ЦУП');
   return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
@@ -304,6 +306,7 @@ const messages = {
   online: 'Связь восстановлена.',
   'replace-aircraft': 'Новые версии пакетов опубликованы для обоих плеч.',
   'load-revision': 'Загрузочная ведомость опубликована для выбранного плеча.',
+  'release-ofp': 'Новая редакция учебного OFP опубликована.',
   'confirm-load': 'Служба загрузки подтвердила факт загрузки в демонстрации.',
   reset: 'Начальное состояние восстановлено.',
 };
@@ -319,8 +322,12 @@ function documentSection(doc, pack, legIndex) {
   const rendered = doc.id === 'route' ?
     '<img class="export-map" src="' + exportedMap(legIndex) + '" alt="Учебная карта плеча с точками и запасным аэродромом">' +
     '<p class="hint">Географическая основа Natural Earth.</p>' : '';
+  const confirmation = doc.id === 'ofp' ? currentOfpConfirmation(pack, legIndex) : null;
+  const confirmationNote = doc.id === 'ofp' ? '<p class="hint">' +
+    (confirmation ? 'Учебное подтверждение OFP · КВС ' + memberName(pack.type, confirmation.actor) +
+      ' · ' + shortUTC(confirmation.at) + ' UTC' : 'Учебная отметка КВС для этой редакции отсутствует.') + '</p>' : '';
   return '<section class="page"><p class="demo">Учебные данные · для разбора на земле · ' + doc.short + '</p><h2>' + doc.title + '</h2>' +
-    docMetadata(doc, pack, legIndex) + rendered + '<div class="document-body">' + documentBody(doc, pack, legIndex) + '</div></section>';
+    docMetadata(doc, pack, legIndex) + confirmationNote + rendered + '<div class="document-body">' + documentBody(doc, pack, legIndex) + '</div></section>';
 }
 
 let mapExportCache = new Map();
@@ -354,7 +361,7 @@ function makeDownload(anchor, model, docs) {
   anchor.download = flightForType(pack.type).id + '-leg' + (view.leg + 1) + '-v' + pack.number + '-' + (docs.length === 1 ? docs[0].id : 'package') + '.html';
 }
 
-function openDocument(id) {
+function renderDocument(id) {
   const model = details();
   const doc = model.pack.docs.find(item => item.id === id);
   const note = doc.status === 'withdrawn' ? notice('Документ отозван', 'Ожидается документ для борта ' + model.pack.aircraft + '.', 'danger') :
@@ -365,10 +372,24 @@ function openDocument(id) {
     exportedMap(view.leg) + '" alt="Учебная карта плеча">' : '';
   byId('document-detail').innerHTML = tag('Учебный документ · ' + doc.short, 'neutral') + '<h2 id="document-title">' +
     doc.title + '</h2>' + docMetadata(doc, model.pack, view.leg) + note + routeImage +
-    '<div class="document-body">' + documentBody(doc, model.pack, view.leg) + '</div>';
+    '<div class="document-body">' + documentBody(doc, model.pack, view.leg) + '</div>' +
+    (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
+  byId('document-dialog').dataset.ofpKey = id === 'ofp' ? ofpKey(model.pack, view.leg) : '';
+  byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady ||
+    !mayConfirmOfp(model, view.role) || Boolean(currentOfpConfirmation(model.pack, view.leg));
+}
+
+function openDocument(id) {
+  renderDocument(id);
   byId('document-dialog').showModal();
 }
+
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'assign-pilot-duties') return;
+  event.preventDefault();
+  savePilotDuties(event.target);
+});
 
 document.addEventListener('change', event => {
   const { id, value } = event.target;
@@ -390,6 +411,7 @@ document.addEventListener('change', event => {
 document.addEventListener('click', event => {
   const clicked = event.target.closest('button');
   if (!clicked) return;
+  if (clicked.hasAttribute('data-ofp-confirm')) { saveOfpConfirmation(); return; }
   if (clicked.dataset.dutyCheck) { changeDutyCheckin(clicked); return; }
   if (clicked.dataset.prepCheck) { changePreparationCheck(clicked); return; }
   const { leg, tab, doc, action, scope, point, phase, appearance } = clicked.dataset;
@@ -407,6 +429,7 @@ document.addEventListener('click', event => {
     resetPlannerView();
     state = createState(view.type);
     sessions.set(view.type, state);
+    briefingDecisions[view.type] = legs.map(newBriefingDecision);
     Object.assign(view, { leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
   } else if (action === 'show-ground') {
     view.role = 'ground';

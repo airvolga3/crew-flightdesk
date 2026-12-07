@@ -456,3 +456,16 @@ dialog::backdrop { background: #081810bb; }
   .prep-items > li { grid-template-columns: minmax(0, 1fr); }
   .prep-control { display: flex; flex-wrap: wrap; align-items: center; }
 }
+
+.briefing-decisions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(255px,100%),1fr)); gap: 9px; margin-block: 12px; }
+.briefing-decision { min-width: 0; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--input); }
+.briefing-decision h3 { margin: 0 0 5px; }
+.briefing-decision p { margin-block: 4px; }
+.pf-pm-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(110px,100%),1fr)); gap: 7px; margin-block: 8px; }
+.pf-pm-pair > div { background: var(--paper); border: 1px solid var(--line); border-radius: 7px; padding: 7px 8px; }
+.pf-pm-pair dd { font-weight: 690; margin: 1px 0; overflow-wrap: anywhere; }
+.pf-pm-pair span { font-size: 13px; color: var(--muted); }
+.pf-pm-form { margin-top: 6px; padding: 0; border: 0; background: transparent; }
+.pf-pm-form .action { margin-top: 6px; }
+.ofp-confirmed { color: var(--teal); }
+#document-detail .ofp-decision { margin-top: 14px; }

@@ -2,7 +2,10 @@ const preparationChecks = Object.fromEntries(Object.keys(fleet).map(type => [typ
 
 const preparationTasks = {
   package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и назначение экипажа.', ['dispatch', 'crew']],
-  briefing: ['Распределить задачи на брифинге', 'Согласуйте, кто ведёт и кто контролирует полёт и кто обрабатывает поздние изменения.', ['crew']],
+  pfDeparture: ['PF · Подготовить брифинг вылета', 'Сформулируйте план вылета по OFP и материалам аэродрома.', ['ofp', 'airports']],
+  pfRoute: ['PF · Обсудить план маршрута и запасной', 'Выделите точки, условия и ограничения, которые обсудите с PM.', ['route', 'weather', 'notam']],
+  pmCrosscheck: ['PM · Перекрёстно сверить план ОВД и OFP', 'Сопоставьте идентификатор рейса, маршруты и запасной перед брифингом.', ['fpl', 'ofp']],
+  pmUpdates: ['PM · Сверить поздние изменения', 'Сопоставьте последнюю ведомость, NOTAM и изменения полётного задания с данными, которые обсуждает экипаж.', ['dispatch', 'loadsheet', 'notam']],
   ofp: ['Сверить OFP и топливный план', 'Сопоставьте маршрут, запасной и топливные данные в двух документах.', ['ofp', 'fuel']],
   meteo: ['Сверить погоду и NOTAM', 'Откройте сводки вылета, назначения и запасного для плановых времён.', ['weather', 'notam']],
   load: ['Проверить редакцию загрузки и NOTOC', 'Сверьте борт, номер ведомости и уведомление командиру.', ['loadsheet', 'notoc']],
@@ -22,8 +25,8 @@ const preparationTasks = {
 };
 
 const preparationRoles = {
-  captain: ['briefing', 'ofp', 'meteo', 'load', 'tech'],
-  firstOfficer: ['pilotRoute', 'meteo', 'load', 'performance'],
+  captain: ['ofp', 'meteo', 'load', 'tech'],
+  firstOfficer: ['meteo', 'load', 'performance'],
   navigator: ['navLog', 'alternates', 'pilotRoute'],
   radio: ['radioId', 'radioPlan', 'radioUpdates'],
   engineer: ['tech', 'fuel', 'loadingFact'],
@@ -32,20 +35,28 @@ const preparationRoles = {
   technician: ['station', 'equipment'],
 };
 
-function preparationItems(type, role) {
+const pilotPreparation = { PF: ['pfDeparture', 'pfRoute'], PM: ['pmCrosscheck', 'pmUpdates'] };
+
+function preparationItems(type, role, leg = 0) {
   const member = members(type).find(candidate => candidate.id === role);
   if (!member) return [];
   const profile = preparationRoles[role] ??
     (member.label.startsWith('Бортоператор') ? preparationRoles.loadOperator : preparationRoles.technician);
-  return ['package', ...profile];
+  const duty = pilotDuty(type, leg, role);
+  return ['package', ...profile, ...(pilotPreparation[duty] ?? [])];
 }
 
 function preparationItem(pack, leg, role, id) {
   const [label, hint, sourceIds] = preparationTasks[id];
   const sources = sourceIds.map(source => pack.docs.find(doc => doc.id === source));
   const pending = sources.filter(doc => doc?.status !== 'issued');
-  const revision = JSON.stringify([pack.aircraft, id === 'package' ? pack.number : null,
-    ...sources.map(doc => doc ? [doc.id, doc.version, doc.status, doc.at] : null)]);
+  const source = [pack.aircraft, id === 'package' ? pack.number : null,
+    ...sources.map(doc => doc ? [doc.id, doc.version, doc.status, doc.at] : null)];
+  if (/^(pf|pm)/.test(id)) {
+    const assignment = briefingDecisions[pack.type][leg].assignment;
+    source.push(assignment?.revision, assignment?.at);
+  }
+  const revision = JSON.stringify(source);
   const saved = preparationChecks[pack.type][leg][role]?.[id];
   return { id, label, hint, sources: sources.filter(Boolean), pending, revision,
     marked: saved && saved.revision === revision && !pending.length ? saved.at : null,
@@ -53,7 +64,7 @@ function preparationItem(pack, leg, role, id) {
 }
 
 function applyPreparationCheck(pack, leg, role, id, action, at) {
-  if (!preparationItems(pack.type, role).includes(id)) return false;
+  if (!preparationItems(pack.type, role, leg).includes(id)) return false;
   const item = preparationItem(pack, leg, role, id);
   const crew = preparationChecks[pack.type][leg];
   if (action === 'mark' && !item.marked && !item.pending.length) {
@@ -71,22 +82,27 @@ function preparationTeam(pack, leg, open) {
   const membersForLeg = members(pack.type);
   return '<details class="prep-team"' + (open ? ' open' : '') + '><summary>Чек-листы экипажа</summary><ul class="prep-roster">' +
     membersForLeg.map(member => {
-      const tasks = preparationItems(pack.type, member.id).map(id => preparationItem(pack, leg, member.id, id));
-      return '<li><span>' + assignedMemberLabel(pack.type, member) + '</span><strong>' +
+      const tasks = preparationItems(pack.type, member.id, leg).map(id => preparationItem(pack, leg, member.id, id));
+      const duty = pilotDuty(pack.type, leg, member.id);
+      return '<li><span>' + assignedMemberLabel(pack.type, member) + (duty ? ' · ' + duty : '') + '</span><strong>' +
         tasks.filter(task => task.marked).length + ' из ' + tasks.length + '</strong></li>';
     }).join('') + '</ul></details>';
 }
 
 function preparationChecklist(model, leg, teamOpen = false) {
   const { pack } = model;
-  const tasks = preparationItems(pack.type, view.role).map(id => preparationItem(pack, leg, view.role, id));
+  const tasks = preparationItems(pack.type, view.role, leg).map(id => preparationItem(pack, leg, view.role, id));
   const done = tasks.filter(task => task.marked).length;
+  const duty = pilotDuty(pack.type, leg, view.role);
   const outdated = model.old || model.loadUpdate;
   const team = model.dispatch || view.role === 'captain' ? preparationTeam(pack, leg, teamOpen || model.dispatch) : '';
   return '<section class="prep-checklist" aria-labelledby="prep-heading"><div class="prep-heading">' +
     '<h3 id="prep-heading">Чек-лист подготовки</h3><a href="#fuel-request-heading">К топливной заявке</a></div>' +
     '<p class="hint">Учебная сверка по пакету ' + ver(pack.number) + '. Штатные процедуры выполняются по документации эксплуатанта.</p>' +
-    (tasks.length ? '<div class="duty-progress"><div><strong>' + memberLabel(pack.type, view.role) + '</strong><span>' +
+    (pilotRoles.includes(view.role) && !duty ?
+      '<p class="hint">После назначения PF и PM на брифинге откроются пункты по вашей задаче на этом плече.</p>' : '') +
+    (tasks.length ? '<div class="duty-progress"><div><strong>' + memberLabel(pack.type, view.role) + (duty ? ' · ' + duty : '') +
+    '</strong><span>' +
     done + ' из ' + tasks.length + '</span></div><progress value="' + done + '" max="' + tasks.length +
     '" aria-label="Прогресс подготовки"></progress></div>' : '') +
     (outdated ? '<p class="hint">Получите актуальный пакет этого плеча для новых отметок.</p>' : '') +

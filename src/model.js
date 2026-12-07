@@ -98,6 +98,18 @@ function apply(state, action, context) {
       });
       return true;
     }
+    const previousOfp = latest.docs.find(doc => doc.id === 'ofp');
+    if (action === 'release-ofp' && previousOfp?.status === 'review-needed') {
+      const time = nextTime(state);
+      const docs = latest.docs.map(doc => doc === previousOfp ?
+        { ...doc, version: doc.version + 1, at: time, status: 'issued' } : { ...doc });
+      state.versions[leg].push({
+        ...latest, number: latest.number + 1, at: time, docs,
+        reason: 'Выпущена новая редакция учебного OFP',
+        detail: 'ЦУП повторно выпустил учебный OFP после сверки загрузки. Расчётные параметры сценария сохранены.',
+      });
+      return true;
+    }
     if (action === 'confirm-load' && canConfirmLoad(latest)) {
       latest.load.confirmedAt = nextTime(state);
       latest.docs = latest.docs.map(doc => doc.id === 'loadcheck' ? {

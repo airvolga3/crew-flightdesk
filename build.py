@@ -5,7 +5,7 @@ project = Path(__file__).resolve().parent
 root = project / 'src'
 docs = project / 'docs'
 scripts = ['flight-data.js','documents.js','model.js','map-base.js','map.js',
-           'journey-model.js','duty-schedule.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js',
+           'journey-model.js','duty-schedule.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js',
            'map-interaction.js','planner-ui.js','role-briefing.js','ui.js']
 def encoded_asset(name):
     return 'url(data:image/jpeg;base64,' + b64encode((root/name).read_bytes()).decode('ascii') + ')'
