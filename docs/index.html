@@ -803,6 +803,13 @@ dialog::backdrop { background: #081810bb; }
   padding: 6px 0; border-top: 1px solid var(--line); }
 .station-change .inline-actions { margin-top: 8px; }
 
+.technical-handover { margin-block: 14px; }
+.handover-records, .handover-marks { list-style: none; padding: 0; margin: 8px 0; }
+.handover-records > li { border-top: 1px solid var(--line); padding-block: 9px; overflow-wrap: anywhere; }
+.handover-marks { color: var(--muted); font-size: 13px; }
+.handover-marks li + li { margin-top: 3px; }
+.technical-handover .inline-actions { margin-top: 8px; }
+
 .winter-ornament { display: none; }
 
 :root[data-view-theme="winter"] {
@@ -1184,7 +1191,7 @@ const demoFlights = {
     id: 'DEMO747', type: 'b747', original: 'ДЕМО-31', spare: 'ДЕМО-32',
     crew: { captain: 'Константин Мерзляков', firstOfficer: 'Наталья Ильина' },
     mission: 'Магистральный грузовой чартер',
-    exercise: 'Замена борта и проверка применимости документов к новому борту.',
+    exercise: 'Позднее изменение загрузки, передача замечаний и замена борта на техпосадке.',
   },
 };
 const flightLabel = id => id.replace('DEMO', 'DEMO ');
@@ -2031,12 +2038,54 @@ function readJournal(values, leg) {
   const fuel = readKilograms(values.fuel);
   if (values.kind === 'fuel' && fuel === null) throw new Error('Для контроля топлива укажите фактический остаток.');
   const note = cleanNote(values.note, 1600);
+  if (values.kind === 'tech' && !note) throw new Error('Опишите техническое замечание.');
   if (values.kind === 'radio' && !note) throw new Error('Внесите адресата или отправителя, канал и содержание сообщения.');
   if (!note && !point && fuel === null) throw new Error('Добавьте точку, остаток топлива или запись экипажа.');
   return { kind: values.kind, at, point, fuel, note };
 }
 
 function cleanNote(value, limit) { return String(value ?? '').trim().slice(0,limit); }
+
+const technicalOperations = new Set(['technical-send', 'technical-receive', 'technical-read']);
+
+function aircraftForTechnicalEntry(briefing, trip, leg, entry) {
+  if (entry.aircraft) return entry.aircraft;
+  if (trip.basis?.aircraft) return trip.basis.aircraft;
+  const history = briefing.versions[leg];
+  const aircraft = history[0].aircraft;
+  return history.every(pack => pack.aircraft === aircraft) ? aircraft : null;
+}
+
+function technicalRecords(briefing, trip, leg) {
+  return trip.entries.filter(entry => entry.kind === 'tech').map(entry => ({
+    entry,
+    aircraft: aircraftForTechnicalEntry(briefing, trip, leg, entry),
+    tracking: briefing.technical?.[leg]?.[entry.id] ?? { revision: 0 },
+  }));
+}
+
+function applyTechnicalOperation(briefing, trip, actor, operation, at) {
+  const { kind, id, leg, previous } = operation;
+  if (!technicalOperations.has(kind) || (kind === 'technical-read' ? actor !== 'captain' : actor !== 'ground')) return false;
+  const record = technicalRecords(briefing, trip, leg).find(item => item.entry.id === id);
+  if (!record?.aircraft || record.tracking.revision !== previous) return false;
+  const next = { ...record.tracking };
+  const stamp = { actor, at };
+  if (kind === 'technical-send' && !next.sent) {
+    next.sent = stamp;
+    next.revision++;
+  } else if (kind === 'technical-receive' && next.sent && !next.received) {
+    next.received = stamp;
+    next.revision++;
+  } else if (kind === 'technical-read' && legs[leg + 1] && next.sent && next.review?.revision !== next.revision) {
+    const model = briefingModel(briefing, actor, leg + 1);
+    if (!model.device.online || model.old || model.pack.aircraft !== record.aircraft) return false;
+    next.review = { ...stamp, revision: next.revision, package: model.pack.number };
+  } else return false;
+  const tracking = briefing.technical ??= legs.map(() => ({}));
+  tracking[leg][id] = next;
+  return true;
+}
 
 const dutyProfiles = {
   il76: { report: '07:05', medical: 10, briefing: 20, vehicle: 'Микроавтобус перрона · DEMO VAN-1', returnVehicle: 'Микроавтобус принимающей станции · DEMO EAST-1',
@@ -2856,7 +2905,8 @@ function journalTable(trip) {
       (entry.fuel > planned.remaining ? '+' : '') + kg(entry.fuel - planned.remaining) + '</p>' : '';
     return '<li>' +
     '<strong>' + journalKinds[entry.kind] + '</strong> <span class="hint">' +
-    shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</span><p>' +
+    shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) +
+    (entry.aircraft ? ' · ' + escapeText(entry.aircraft) + (entry.package ? ' · пакет v' + entry.package : '') : '') + '</span><p>' +
     (entry.point ? points[entry.point].id + ' · ' + points[entry.point].name + ' · ' : '') +
     (entry.fuel == null ? '' : 'Остаток ' + kg(entry.fuel) + ' · ') + escapeText(entry.note) + '</p>' + comparison + '</li>';
   }).join('') + '</ol>';
@@ -2889,7 +2939,8 @@ function airbornePane(model,index) {
   return plannerShortcut + demonstration + '<section class="ops-section"><h3>Запись экипажа</h3>' +
     (editable ? '<p class="hint">Время UTC. Для контроля топлива можно выбрать точку и внести измеренный остаток.</p>' : '') +
     (teamSession && !trip.closed && editable ? '<p class="hint">При потере связи добавленные записи остаются в очереди на этом устройстве.</p>' : '') +
-    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section><section class="ops-section"><h3>Фактическое выполнение</h3>' +
+    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section>' +
+    technicalHandoverSection(model, false) + '<section class="ops-section"><h3>Фактическое выполнение</h3>' +
     (mayEditActual ? '<p class="hint">При переходе через полночь укажите следующую дату.' + (teamSession ? ' Для сохранения факта нужна связь.' : '') + '</p>' : '') +
     actual + '</section>';
 }
@@ -3053,7 +3104,8 @@ document.addEventListener('submit',async event => {
     }
     if (kind === 'journal') {
       const row = readJournal(values,index);
-      trip.entries.push({ ...row, author, enteredAt, id:localId() });
+      const source = row.kind === 'tech' ? { aircraft: basis.aircraft, package: basis.version } : {};
+      trip.entries.push({ ...row, author, enteredAt, id:localId(), ...source });
       if (planUsable(model,pack)) trip.basis ||= basis;
       applied = true;
     }
@@ -4161,7 +4213,8 @@ async function saveSharedJourneyForm(form, kind, leg, values, trip) {
   const isCurrent = () => teamSession === session && view.leg === leg;
   if (kind === 'journal') {
     const row = readJournal(values, leg);
-    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row });
+    const source = row.kind === 'tech' ? { package: trip.basis?.version ?? details().pack.number } : {};
+    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row, ...source });
     if (isCurrent()) {
       const currentForm = document.querySelector('[data-form="journal"]');
       if (currentForm) delete currentForm.dataset.unsaved;
@@ -4186,6 +4239,74 @@ async function saveSharedJourneyForm(form, kind, leg, values, trip) {
   });
   if (!response) throw new Error('Сервер не подтвердил запись. Дождитесь восстановления связи.');
 }
+
+function technicalHandoverSection(model, incoming) {
+  const leg = incoming ? view.leg - 1 : view.leg;
+  if (leg < 0) return '';
+  const briefing = activeBriefing();
+  const knownCurrent = model.dispatch || (model.device.online && (!teamSession || teamSession.connected));
+  const nextAircraft = knownCurrent ? model.latest.aircraft : model.pack.aircraft;
+  const records = technicalRecords(briefing, journeyFor(view.type, leg), leg);
+  const visible = incoming ? records.filter(record => record.aircraft === nextAircraft) : records;
+  if (!incoming && !visible.length) return '';
+  const previousJournal = '<button type="button" class="action" data-leg="' + leg +
+    '" data-phase="airborne">Открыть бортжурнал предыдущего плеча</button>';
+  const action = (kind, label, entry, revision) => '<button type="button" class="action" data-tech-action="' + kind +
+    '" data-source-leg="' + leg + '" data-entry="' + escapeText(entry) + '" data-revision="' + revision + '"' +
+    (storageReady && teamCanWrite() ? '' : ' disabled') + '>' + label + '</button>';
+  const renderRecord = ({ entry, aircraft, tracking }) => {
+    const { sent, received, review, revision } = tracking;
+    const reviewed = review?.revision === revision;
+    const marks = [
+      sent ? 'Передал ЦУП · ' + shortUTC(sent.at) + ' UTC' : 'Ожидает передачи в техслужбу',
+      received ? 'ЦУП зарегистрировал получение техслужбой · ' + shortUTC(received.at) + ' UTC' :
+        sent ? 'Ожидается подтверждение получения' : '',
+      reviewed ? 'КВС ознакомился на следующем плече · ' + shortUTC(review.at) + ' UTC' :
+        review ? 'Требуется повторное ознакомление КВС' : '',
+    ].filter(Boolean);
+    let controls = '';
+    if (model.dispatch && aircraft) {
+      if (!sent) controls = action('technical-send', 'Отметить передачу в техслужбу', entry.id, revision);
+      else if (!received) controls = action('technical-receive', 'Отметить получение техслужбой', entry.id, revision);
+    } else if (incoming && view.role === 'captain' && sent && !reviewed && knownCurrent && !model.old) {
+      controls = action('technical-read', 'Ознакомился на этом плече', entry.id, revision);
+    }
+    return '<li><strong>' + escapeText(aircraft ?? 'Борт не указан в ранее созданной записи') + '</strong>' +
+      '<p class="hint">Плечо ' + (leg + 1) + (entry.package ? ' · пакет v' + entry.package : '') + ' · ' +
+      'Учебное время события · ' + shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</p><p>' + escapeText(entry.note) + '</p>' +
+      '<p class="hint">Отметки приложения</p><ul class="handover-marks">' +
+      marks.map(mark => '<li>' + mark + '</li>').join('') + '</ul>' + (controls ? '<div class="inline-actions">' + controls + '</div>' : '') + '</li>';
+  };
+  const content = visible.length ? '<ul class="handover-records">' + visible.map(renderRecord).join('') + '</ul>' :
+    '<p class="hint">За предыдущее плечо по борту ' + escapeText(nextAircraft) + ' технических записей в бортжурнале нет.</p>';
+  return '<section class="briefing-decision technical-handover" aria-label="Передача технических замечаний"><h3>' +
+    (incoming ? 'Передача борта на техпосадке' : 'Передача технических замечаний') + '</h3>' +
+    (incoming && !knownCurrent ? '<p class="hint">Показана последняя сохранённая копия.</p>' : '') + content +
+    (visible.length ? '<p class="hint">Учебные отметки обмена. Допуск ВС оформляется в техническом журнале.</p>' : '') +
+    (incoming && records.length > visible.length ? '<p class="hint">В предыдущем бортжурнале есть записи по другому или неуказанному борту.</p>' : '') +
+    (incoming ? '<div class="inline-actions">' + previousJournal + '</div>' : '') + '</section>';
+}
+
+document.addEventListener('click', async event => {
+  const button = event.target.closest('button[data-tech-action]');
+  if (!button || !storageReady) return;
+  const { techAction, sourceLeg, entry, revision } = button.dataset;
+  const operation = { kind: techAction, leg: Number(sourceLeg), id: entry, previous: Number(revision) };
+  button.disabled = true;
+  if (teamSession) {
+    try { await sendTeamOperation(operation); }
+    finally { if (button.isConnected) button.disabled = !teamCanWrite(); }
+    return;
+  }
+  if (!applyTechnicalOperation(activeBriefing(), journeyFor(view.type, operation.leg), view.role, operation, localStamp())) {
+    button.disabled = false;
+    byId('feedback').textContent = 'Отметка не внесена. Проверьте борт, роль и текущую версию.';
+    return;
+  }
+  await persistCrew();
+  render();
+  byId('feedback').textContent = 'Отметка о передаче замечания сохранена.';
+});
 
 const view = { flightId: 'DEMO707', get type() { return demoFlights[this.flightId].type; }, leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
 const sessions = new Map([[view.type, createState(view.type)]]);
@@ -4317,7 +4438,7 @@ function overview(model) {
     (load.confirmedAt ? '<p class="hint">Факт загрузки зафиксировала служба загрузки в <strong class="numeric">' + load.confirmedAt +
       ' UTC</strong> по ведомости ' + ver(load.revision) + '.</p>' : '<p class="hint">Ожидается подтверждение фактической загрузки от службы загрузки.</p>') :
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
-  return stationChangeSection(model) + review + pending + planCheck +
+  return stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +

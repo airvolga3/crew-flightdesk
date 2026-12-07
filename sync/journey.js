@@ -18,10 +18,12 @@ function recordSharedJournal(trip, operation, leg, stamp) {
   const row = readJournal(values, leg);
   const existing = trip.entries.find(entry => entry.id === id);
   if (existing) return existing.actor === stamp.actor &&
-    Object.entries(row).every(([key, value]) => existing[key] === value) ? 'unchanged' : false;
+    Object.entries(row).every(([key, value]) => existing[key] === value) &&
+    (operation.package === undefined || existing.package === stamp.package) ? 'unchanged' : false;
   if (trip.closed) throw new Error('Плечо передано в ЦУП. Новая запись осталась на вашем устройстве.');
   if (trip.entries.length >= journalLimit) throw new Error('Достигнут предел учебного бортжурнала. Запись осталась на вашем устройстве.');
-  trip.entries.push({ ...row, id, actor: stamp.actor, author: stamp.author, enteredAt: stamp.at });
+  trip.entries.push({ ...row, id, actor: stamp.actor, author: stamp.author, enteredAt: stamp.at,
+    ...(stamp.aircraft ? { aircraft: stamp.aircraft, package: stamp.package } : {}) });
   return true;
 }
 
@@ -37,7 +39,18 @@ function applyJourneyOperation(room, actor, operation, at) {
   if (actor === 'ground') return false;
   const author = memberLabel(room.type, actor);
   if (kind === 'journal') {
-    const result = recordSharedJournal(trip, operation, leg, { actor, at, author });
+    const stamp = { actor, at, author };
+    if (operation.values?.kind === 'tech' && operation.package !== undefined) {
+      const briefing = room.briefing;
+      const seen = briefing.devices[actor].legs[leg].snapshot.number;
+      const used = briefing.versions[leg].find(pack => pack.number === operation.package);
+      if (!used || used.number > seen && used.number !== trip.basis?.version) {
+        throw new Error('Проверьте борт и редакцию пакета в технической записи.');
+      }
+      stamp.aircraft = used.aircraft;
+      stamp.package = used.number;
+    }
+    const result = recordSharedJournal(trip, operation, leg, stamp);
     if (result === true) {
       trip.revision++;
       trip.updated = { name: author, at };

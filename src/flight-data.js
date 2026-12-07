@@ -55,7 +55,7 @@ const demoFlights = {
     id: 'DEMO747', type: 'b747', original: 'ДЕМО-31', spare: 'ДЕМО-32',
     crew: { captain: 'Константин Мерзляков', firstOfficer: 'Наталья Ильина' },
     mission: 'Магистральный грузовой чартер',
-    exercise: 'Замена борта и проверка применимости документов к новому борту.',
+    exercise: 'Позднее изменение загрузки, передача замечаний и замена борта на техпосадке.',
   },
 };
 const flightLabel = id => id.replace('DEMO', 'DEMO ');

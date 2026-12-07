@@ -128,7 +128,7 @@ function overview(model) {
     (load.confirmedAt ? '<p class="hint">Факт загрузки зафиксировала служба загрузки в <strong class="numeric">' + load.confirmedAt +
       ' UTC</strong> по ведомости ' + ver(load.revision) + '.</p>' : '<p class="hint">Ожидается подтверждение фактической загрузки от службы загрузки.</p>') :
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
-  return stationChangeSection(model) + review + pending + planCheck +
+  return stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
     '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +

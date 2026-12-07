@@ -95,7 +95,8 @@ async function saveSharedJourneyForm(form, kind, leg, values, trip) {
   const isCurrent = () => teamSession === session && view.leg === leg;
   if (kind === 'journal') {
     const row = readJournal(values, leg);
-    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row });
+    const source = row.kind === 'tech' ? { package: trip.basis?.version ?? details().pack.number } : {};
+    const message = await queueTeamJournal({ kind: 'journal', leg, id: localId(), values: row, ...source });
     if (isCurrent()) {
       const currentForm = document.querySelector('[data-form="journal"]');
       if (currentForm) delete currentForm.dataset.unsaved;

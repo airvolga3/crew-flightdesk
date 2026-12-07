@@ -85,7 +85,8 @@ function journalTable(trip) {
       (entry.fuel > planned.remaining ? '+' : '') + kg(entry.fuel - planned.remaining) + '</p>' : '';
     return '<li>' +
     '<strong>' + journalKinds[entry.kind] + '</strong> <span class="hint">' +
-    shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) + '</span><p>' +
+    shortUTC(entry.at) + ' UTC · ' + escapeText(entry.author) +
+    (entry.aircraft ? ' · ' + escapeText(entry.aircraft) + (entry.package ? ' · пакет v' + entry.package : '') : '') + '</span><p>' +
     (entry.point ? points[entry.point].id + ' · ' + points[entry.point].name + ' · ' : '') +
     (entry.fuel == null ? '' : 'Остаток ' + kg(entry.fuel) + ' · ') + escapeText(entry.note) + '</p>' + comparison + '</li>';
   }).join('') + '</ol>';
@@ -118,7 +119,8 @@ function airbornePane(model,index) {
   return plannerShortcut + demonstration + '<section class="ops-section"><h3>Запись экипажа</h3>' +
     (editable ? '<p class="hint">Время UTC. Для контроля топлива можно выбрать точку и внести измеренный остаток.</p>' : '') +
     (teamSession && !trip.closed && editable ? '<p class="hint">При потере связи добавленные записи остаются в очереди на этом устройстве.</p>' : '') +
-    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section><section class="ops-section"><h3>Фактическое выполнение</h3>' +
+    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section>' +
+    technicalHandoverSection(model, false) + '<section class="ops-section"><h3>Фактическое выполнение</h3>' +
     (mayEditActual ? '<p class="hint">При переходе через полночь укажите следующую дату.' + (teamSession ? ' Для сохранения факта нужна связь.' : '') + '</p>' : '') +
     actual + '</section>';
 }
@@ -282,7 +284,8 @@ document.addEventListener('submit',async event => {
     }
     if (kind === 'journal') {
       const row = readJournal(values,index);
-      trip.entries.push({ ...row, author, enteredAt, id:localId() });
+      const source = row.kind === 'tech' ? { aircraft: basis.aircraft, package: basis.version } : {};
+      trip.entries.push({ ...row, author, enteredAt, id:localId(), ...source });
       if (planUsable(model,pack)) trip.basis ||= basis;
       applied = true;
     }

@@ -496,3 +496,10 @@ dialog::backdrop { background: #081810bb; }
 .station-steps li { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; justify-content: space-between;
   padding: 6px 0; border-top: 1px solid var(--line); }
 .station-change .inline-actions { margin-top: 8px; }
+
+.technical-handover { margin-block: 14px; }
+.handover-records, .handover-marks { list-style: none; padding: 0; margin: 8px 0; }
+.handover-records > li { border-top: 1px solid var(--line); padding-block: 9px; overflow-wrap: anywhere; }
+.handover-marks { color: var(--muted); font-size: 13px; }
+.handover-marks li + li { margin-top: 3px; }
+.technical-handover .inline-actions { margin-top: 8px; }

@@ -21,6 +21,7 @@ function applySharedOperation(room, role, op, at) {
   const { type, briefing, decisions, checks } = room;
   const { leg } = op;
   if (!Number.isInteger(leg) || !legs[leg] || (role !== 'ground' && !briefing.devices[role])) return false;
+  if (technicalOperations.has(op.kind)) return applyTechnicalOperation(briefing, room.journeys[leg], role, op, at);
   if (journeyOperations.has(op.kind)) {
     try { return applyJourneyOperation(room, role, op, at); }
     catch (error) { return { error: error.message }; }

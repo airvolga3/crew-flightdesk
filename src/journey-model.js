@@ -155,6 +155,7 @@ function readJournal(values, leg) {
   const fuel = readKilograms(values.fuel);
   if (values.kind === 'fuel' && fuel === null) throw new Error('Для контроля топлива укажите фактический остаток.');
   const note = cleanNote(values.note, 1600);
+  if (values.kind === 'tech' && !note) throw new Error('Опишите техническое замечание.');
   if (values.kind === 'radio' && !note) throw new Error('Внесите адресата или отправителя, канал и содержание сообщения.');
   if (!note && !point && fuel === null) throw new Error('Добавьте точку, остаток топлива или запись экипажа.');
   return { kind: values.kind, at, point, fuel, note };
