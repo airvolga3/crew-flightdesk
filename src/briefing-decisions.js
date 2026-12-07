@@ -2,18 +2,20 @@ const newBriefingDecision = () => ({ assignment: null, confirmations: [] });
 const briefingDecisions = Object.fromEntries(Object.keys(fleet).map(type => [
   type, legs.map(newBriefingDecision),
 ]));
+let sharedFlight = null;
+const decisionsFor = type => sharedFlight?.type === type ? sharedFlight.decisions : briefingDecisions[type];
 const pilotRoles = ['captain', 'firstOfficer'];
 
-function assignPilotDuties(type, leg, actor, pf, at) {
-  const decision = briefingDecisions[type]?.[leg];
+function assignPilotDuties(type, leg, actor, pf, at, decisions = decisionsFor(type)) {
+  const decision = decisions?.[leg];
   if (!decision || actor !== 'captain' || !pilotRoles.includes(pf) || decision.assignment?.pf === pf) return false;
   const pm = pilotRoles.find(role => role !== pf);
   decision.assignment = { pf, pm, at, revision: (decision.assignment?.revision ?? 0) + 1 };
   return true;
 }
 
-function pilotDuty(type, leg, role) {
-  const assignment = briefingDecisions[type]?.[leg]?.assignment;
+function pilotDuty(type, leg, role, decisions = decisionsFor(type)) {
+  const assignment = decisions?.[leg]?.assignment;
   if (assignment?.pf === role) return 'PF';
   if (assignment?.pm === role) return 'PM';
   return null;
@@ -27,8 +29,8 @@ function ofpKey(pack, leg) {
     pack.load?.revision ?? null, pack.cargoMass]);
 }
 
-function currentOfpConfirmation(pack, leg) {
-  const record = briefingDecisions[pack.type][leg].confirmations.at(-1);
+function currentOfpConfirmation(pack, leg, decisions = decisionsFor(pack.type)) {
+  const record = decisions[leg].confirmations.at(-1);
   return ofpDocument(pack)?.status === 'issued' && record?.key === ofpKey(pack, leg) ? record : null;
 }
 
@@ -37,18 +39,18 @@ function mayConfirmOfp(model, actor) {
     ofpDocument(model.pack)?.status === 'issued';
 }
 
-function confirmBriefingOfp(model, leg, actor, openKey, at) {
+function confirmBriefingOfp(model, leg, actor, openKey, at, decisions = decisionsFor(model.pack.type)) {
   if (!mayConfirmOfp(model, actor) || openKey !== ofpKey(model.pack, leg) ||
-      currentOfpConfirmation(model.pack, leg)) return false;
+      currentOfpConfirmation(model.pack, leg, decisions)) return false;
   const { pack } = model;
-  briefingDecisions[pack.type][leg].confirmations.push({
+  decisions[leg].confirmations.push({
     key: openKey, actor, at, aircraft: pack.aircraft, package: pack.number, revision: ofpDocument(pack).version,
   });
   return true;
 }
 
 function pfPmSection(type, leg) {
-  const assignment = briefingDecisions[type][leg].assignment;
+  const assignment = decisionsFor(type)[leg].assignment;
   const card = (code, description, role) => '<div><dt>' + code + ' · ' + description + '</dt><dd>' +
     (role ? memberName(type, role) : 'Ожидает назначения') + '</dd>' +
     (role ? '<span>' + (role === 'captain' ? 'КВС' : 'Второй пилот') + '</span>' : '') + '</div>';
@@ -57,7 +59,7 @@ function pfPmSection(type, leg) {
     '<option value="">Выберите пилота</option>' +
     pilotRoles.map(role => '<option value="' + role + '"' + (assignment?.pf === role ? ' selected' : '') + '>' +
       memberLabel(type, role) + '</option>').join('') + '</select></label>' +
-    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
+    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
   return '<section class="briefing-decision pf-pm-section"><h3>PF и PM на плече ' + (leg + 1) + '</h3>' +
     '<dl class="pf-pm-pair">' + card('PF', 'пилотирует', assignment?.pf) +
     card('PM', 'контролирует', assignment?.pm) + '</dl>' +
@@ -69,7 +71,7 @@ function ofpConfirmationSection(model, leg, inDocument = false) {
   const { pack } = model;
   const doc = ofpDocument(pack);
   const record = currentOfpConfirmation(pack, leg);
-  const last = briefingDecisions[pack.type][leg].confirmations.at(-1);
+  const last = decisionsFor(pack.type)[leg].confirmations.at(-1);
   const offline = !model.dispatch && !model.device.online;
   const stale = model.old || model.loadUpdate;
   const approved = record && !stale;
@@ -90,6 +92,11 @@ function ofpConfirmationSection(model, leg, inDocument = false) {
 
 function savePilotDuties(form) {
   if (!storageReady || view.phase !== 'briefing' || view.tab !== 'overview' || !form.reportValidity()) return;
+  if (teamSession) {
+    void sendTeamOperation({ kind: 'assignment', leg: view.leg, pf: form.elements.pilot.value,
+      previous: decisionsFor(view.type)[view.leg].assignment?.revision ?? 0 });
+    return;
+  }
   if (!assignPilotDuties(view.type, view.leg, view.role, form.elements.pilot.value, new Date().toISOString())) return;
   renderContent(details());
   byId('assign-pilot-duties').querySelector('button').focus({ preventScroll: true });
@@ -101,6 +108,10 @@ function saveOfpConfirmation() {
   const dialog = byId('document-dialog');
   if (!storageReady || !dialog.open) return;
   const model = details();
+  if (teamSession) {
+    void sendTeamOperation({ kind: 'ofp', leg: view.leg, key: dialog.dataset.ofpKey });
+    return;
+  }
   if (!confirmBriefingOfp(model, view.leg, view.role, dialog.dataset.ofpKey, new Date().toISOString())) {
     renderDocument('ofp');
     return;

@@ -43,6 +43,19 @@ function migrateAircraftDesignation(type, briefing, trips = [], drafts = []) {
 
 function current(state, index) { return state.versions[index].at(-1); }
 function cached(state, context) { return state.devices[context.role].legs[context.leg].snapshot; }
+function briefingModel(state, role, leg) {
+  const dispatch = role === 'ground';
+  const latest = current(state, leg);
+  const device = state.devices[role];
+  const receipt = device?.legs[leg];
+  const pack = dispatch ? latest : receipt.snapshot;
+  return {
+    dispatch, device, receipt, pack, latest,
+    old: !dispatch && device.online && pack.number !== latest.number,
+    loadUpdate: !dispatch && device.online && pack.number === latest.number && pack.load?.confirmedAt !== latest.load?.confirmedAt,
+  };
+}
+
 function canConfirmLoad(pack) {
   return Boolean(pack.load && !pack.load.confirmedAt && pack.docs.some(doc => doc.id === 'lir' && doc.status === 'issued'));
 }

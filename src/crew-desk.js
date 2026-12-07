@@ -21,9 +21,9 @@ const formMessage = '<p class="form-message" role="status" hidden></p>';
 
 function journeyContext(model, index = view.leg) {
   const trip = journeys[view.type][index];
-  const pack = index === view.leg ? model.pack : model.dispatch ? current(state,index) : cached(state,{ role:view.role, leg:index });
+  const pack = index === view.leg ? model.pack : model.dispatch ? current(activeBriefing(),index) : cached(activeBriefing(),{ role:view.role, leg:index });
   const active = makeBasis(pack,index);
-  const knownOld = !model.dispatch && model.device.online && pack.number !== current(state,index).number;
+  const knownOld = !model.dispatch && model.device.online && pack.number !== current(activeBriefing(),index).number;
   const comparable = Boolean(trip.basis || (!knownOld && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued')));
   return { trip, pack, active, basis: trip.basis || active, comparable };
 }

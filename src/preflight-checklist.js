@@ -1,4 +1,5 @@
 const preparationChecks = Object.fromEntries(Object.keys(fleet).map(type => [type, [{}, {}]]));
+const checksFor = type => sharedFlight?.type === type ? sharedFlight.checks : preparationChecks[type];
 
 const preparationTasks = {
   package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и назначение экипажа.', ['dispatch', 'crew']],
@@ -37,36 +38,36 @@ const preparationRoles = {
 
 const pilotPreparation = { PF: ['pfDeparture', 'pfRoute'], PM: ['pmCrosscheck', 'pmUpdates'] };
 
-function preparationItems(type, role, leg = 0) {
+function preparationItems(type, role, leg = 0, decisions = decisionsFor(type)) {
   const member = members(type).find(candidate => candidate.id === role);
   if (!member) return [];
   const profile = preparationRoles[role] ??
     (member.label.startsWith('Бортоператор') ? preparationRoles.loadOperator : preparationRoles.technician);
-  const duty = pilotDuty(type, leg, role);
+  const duty = pilotDuty(type, leg, role, decisions);
   return ['package', ...profile, ...(pilotPreparation[duty] ?? [])];
 }
 
-function preparationItem(pack, leg, role, id) {
+function preparationItem(pack, leg, role, id, checks = checksFor(pack.type), decisions = decisionsFor(pack.type)) {
   const [label, hint, sourceIds] = preparationTasks[id];
   const sources = sourceIds.map(source => pack.docs.find(doc => doc.id === source));
   const pending = sources.filter(doc => doc?.status !== 'issued');
   const source = [pack.aircraft, id === 'package' ? pack.number : null,
     ...sources.map(doc => doc ? [doc.id, doc.version, doc.status, doc.at] : null)];
   if (/^(pf|pm)/.test(id)) {
-    const assignment = briefingDecisions[pack.type][leg].assignment;
+    const assignment = decisions[leg].assignment;
     source.push(assignment?.revision, assignment?.at);
   }
   const revision = JSON.stringify(source);
-  const saved = preparationChecks[pack.type][leg][role]?.[id];
+  const saved = checks[leg][role]?.[id];
   return { id, label, hint, sources: sources.filter(Boolean), pending, revision,
     marked: saved && saved.revision === revision && !pending.length ? saved.at : null,
     revisit: Boolean(saved && saved.revision !== revision) };
 }
 
-function applyPreparationCheck(pack, leg, role, id, action, at) {
-  if (!preparationItems(pack.type, role, leg).includes(id)) return false;
-  const item = preparationItem(pack, leg, role, id);
-  const crew = preparationChecks[pack.type][leg];
+function applyPreparationCheck(pack, leg, role, id, action, at, checks = checksFor(pack.type), decisions = decisionsFor(pack.type)) {
+  if (!preparationItems(pack.type, role, leg, decisions).includes(id)) return false;
+  const item = preparationItem(pack, leg, role, id, checks, decisions);
+  const crew = checks[leg];
   if (action === 'mark' && !item.marked && !item.pending.length) {
     (crew[role] ??= {})[id] = { revision: item.revision, at };
     return true;
@@ -118,7 +119,7 @@ function preparationChecklist(model, leg, teamOpen = false) {
         task.sources.map(doc => '<button type="button" class="action" data-doc="' + doc.id + '">' +
           doc.short + '</button>').join('') + '</div></div><div class="prep-control">' + status + button +
         '<button type="button" class="action" data-prep-check="' + action + '" aria-label="' + actionText + ' · ' + task.label +
-        '"' + (!storageReady || outdated || task.pending.length ? ' disabled' : '') + '>' + actionText + '</button></div></li>';
+        '"' + (!storageReady || !teamCanWrite() || outdated || task.pending.length ? ' disabled' : '') + '>' + actionText + '</button></div></li>';
     }).join('') + '</ol>' : '') + team + '</section>';
 }
 
@@ -129,6 +130,12 @@ function changePreparationCheck(control) {
   const checklist = control.closest('.prep-checklist');
   const id = control.closest('[data-prep-item]').dataset.prepItem;
   const action = control.dataset.prepCheck;
+  if (teamSession) {
+    const item = preparationItem(model.pack, view.leg, view.role, id);
+    void sendTeamOperation({ kind: 'check', leg: view.leg, id, action,
+      source: item.revision, previous: item.marked });
+    return;
+  }
   if (!applyPreparationCheck(model.pack, view.leg, view.role, id, action, new Date().toISOString())) return;
 
   // Refresh only the checklist so unsaved entries in the fuel form stay in place.

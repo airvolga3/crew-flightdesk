@@ -1,0 +1,139 @@
+const roomLifetime = 7 * 86400 * 1000;
+const roomPattern = /^[a-f0-9]{24}$/;
+const invitePattern = /^[a-f0-9]{48}$/;
+const sharedActions = new Set(['sync', 'review', 'replace-aircraft', 'load-revision', 'release-ofp', 'confirm-load']);
+const publicAppOrigin = 'https://airvolga3.github.io';
+
+const tokenBytes = count => Array.from(crypto.getRandomValues(new Uint8Array(count)), byte =>
+  byte.toString(16).padStart(2, '0')).join('');
+
+async function tokenDigest(value) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function createSharedFlight(type) {
+  return { type, briefing: createState(type), decisions: legs.map(newBriefingDecision), checks: legs.map(() => ({})) };
+}
+
+function applySharedOperation(room, role, op, at) {
+  const { type, briefing, decisions, checks } = room;
+  const { leg } = op;
+  if (!Number.isInteger(leg) || !legs[leg] || (role !== 'ground' && !briefing.devices[role])) return false;
+  const model = briefingModel(briefing, role, leg);
+  if (op.kind === 'assignment') {
+    return op.previous === (decisions[leg].assignment?.revision ?? 0) &&
+      assignPilotDuties(type, leg, role, op.pf, at, decisions);
+  }
+  if (op.kind === 'ofp') return confirmBriefingOfp(model, leg, role, op.key, at, decisions);
+  if (op.kind === 'check') {
+    if (model.dispatch || model.old || model.loadUpdate || !preparationItems(type, role, leg, decisions).includes(op.id)) return false;
+    const item = preparationItem(model.pack, leg, role, op.id, checks, decisions);
+    if (item.revision !== op.source || item.marked !== op.previous) return false;
+    return applyPreparationCheck(model.pack, leg, role, op.id, op.action, at, checks, decisions);
+  }
+  if (op.kind === 'briefing' && sharedActions.has(op.action) &&
+      (role !== 'ground' || op.package === model.latest.number)) {
+    return apply(briefing, op.action, { leg, role });
+  }
+  return false;
+}
+
+function publicState(row, role) {
+  return { role, seq: row.seq, expires: row.expires, flight: JSON.parse(row.state) };
+}
+
+async function parseBody(request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Error('Empty request');
+  const decoder = new TextDecoder();
+  let length = 0;
+  let input = '';
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    length += value.byteLength;
+    if (length > 4096) {
+      await reader.cancel();
+      throw new Error('Request too large');
+    }
+    input += decoder.decode(value, { stream: true });
+  }
+  const value = JSON.parse(input + decoder.decode());
+  if (!value || Array.isArray(value) || typeof value !== 'object') throw new Error('Invalid payload');
+  return value;
+}
+
+function createSyncService(store) {
+  return async request => {
+    const url = new URL(request.url);
+    const origin = request.headers.get('origin');
+    const allowed = !origin || origin === publicAppOrigin || origin === url.origin;
+    const headers = {
+      'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer', Vary: 'Origin',
+    };
+    if (origin && allowed) headers['Access-Control-Allow-Origin'] = origin;
+    const json = (value, status = 200) => Response.json(value, { status, headers });
+
+    if (!allowed) return json({ error: 'Доступ к API с этого сайта закрыт.' }, 403);
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: {
+        ...headers, 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '600',
+      } });
+    }
+    if (url.pathname === '/health' && request.method === 'GET') return json({ ready: true });
+    if (url.pathname === '/' && request.method === 'GET') {
+      return new Response('Crew Flightdesk · сервер учебных комнат', {
+        headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+    if (url.pathname === '/v1/rooms' && request.method === 'POST') {
+      let body;
+      try { body = await parseBody(request); } catch { return json({ error: 'Неверные данные комнаты.' }, 400); }
+      if (!Object.hasOwn(fleet, body.type)) return json({ error: 'Выберите учебный рейс.' }, 400);
+      const now = Date.now();
+      const id = tokenBytes(12);
+      const roles = ['ground', ...members(body.type).map(member => member.id)];
+      const invites = Object.fromEntries(roles.map(role => [role, tokenBytes(24)]));
+      const auth = Object.fromEntries(await Promise.all(roles.map(async role => [await tokenDigest(invites[role]), role])));
+      const row = { id, expires: now + roomLifetime, seq: 1, auth: JSON.stringify(auth),
+        state: JSON.stringify(createSharedFlight(body.type)) };
+      await store.removeExpired(now);
+      await store.create(row);
+      return json({ id, invites, ...publicState(row, 'ground') }, 201);
+    }
+
+    const match = url.pathname.match(/^\/v1\/rooms\/([^/]+)$/);
+    if (!match || !roomPattern.test(match[1])) return json({ error: 'Комната не найдена.' }, 404);
+    const id = match[1];
+    const token = request.headers.get('authorization')?.replace(/^Bearer /, '');
+    if (!token || !invitePattern.test(token)) return json({ error: 'Нужна персональная ссылка участника.' }, 401);
+    const digest = await tokenDigest(token);
+    const first = await store.get(id);
+    const role = first && JSON.parse(first.auth)[digest];
+    if (!role || first.expires <= Date.now()) return json({ error: 'Приглашение недействительно или комната закрылась.' }, 403);
+    if (request.method === 'GET') {
+      return url.searchParams.get('since') === String(first.seq) ? new Response(null, { status: 204, headers }) :
+        json(publicState(first, role));
+    }
+    if (request.method !== 'POST') return json({ error: 'Метод не поддерживается.' }, 405);
+    let operation;
+    try { operation = await parseBody(request); } catch { return json({ error: 'Неверные данные действия.' }, 400); }
+
+    let row = first;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const room = JSON.parse(row.state);
+      if (!applySharedOperation(room, role, operation, new Date().toISOString())) {
+        return json({ error: 'Отметка не внесена. Проверьте назначение, права роли и актуальную версию пакета.',
+          ...publicState(row, role) }, 409);
+      }
+      const updated = { ...row, state: JSON.stringify(room), seq: row.seq + 1 };
+      if (await store.replace(updated, row.seq)) return json(publicState(updated, role));
+      row = await store.get(id);
+      if (!row || row.expires <= Date.now()) return json({ error: 'Комната закрылась.' }, 403);
+    }
+    return json({ error: 'Данные обновились одновременно. Повторите действие.', ...publicState(row, role) }, 409);
+  };
+}

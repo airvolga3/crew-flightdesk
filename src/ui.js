@@ -13,26 +13,17 @@ const button = (action, label, options = {}) =>
 const tag = (text, tone = '') => '<span class="tag ' + tone + '">' + text + '</span>';
 const notice = (title, body, tone = '') => '<div class="notice ' + tone + '"><strong>' + title + '</strong><p>' + body + '</p></div>';
 
-function details() {
-  const dispatch = view.role === 'ground';
-  const latest = current(state, view.leg);
-  const device = state.devices[view.role];
-  const receipt = device?.legs[view.leg];
-  const pack = dispatch ? latest : receipt.snapshot;
-  return {
-    dispatch, device, receipt, pack, latest,
-    old: !dispatch && device.online && pack.number !== latest.number,
-    loadUpdate: !dispatch && device.online && pack.number === latest.number && pack.load?.confirmedAt !== latest.load?.confirmedAt,
-  };
-}
+function activeBriefing() { return sharedFlight?.briefing ?? state; }
+function details() { return briefingModel(activeBriefing(), view.role, view.leg); }
 
 function renderNavigation() {
   const spec = fleet[view.type];
   const option = (id, label, active) => '<option value="' + id + '"' + (active === id ? ' selected' : '') + '>' + label + '</option>';
   const roleOptions = list => list.map(member => option(member.id, assignedMemberLabel(view.type, member), view.role)).join('');
-  byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight">' +
+  const lock = teamSession ? ' disabled' : '';
+  byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
-    '</select></label><label>Роль в демо<select id="choose-role"><optgroup label="Лётный экипаж этого рейса">' +
+    '</select></label><label>Роль в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
     '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
@@ -198,7 +189,7 @@ function setAppearance(theme) {
 }
 
 function changeLog(model) {
-  const history = state.versions[view.leg].filter(version => version.number <= model.pack.number).slice().reverse();
+  const history = activeBriefing().versions[view.leg].filter(version => version.number <= model.pack.number).slice().reverse();
   return '<ol class="timeline">' + history.map(version =>
     '<li><strong>' + version.reason + '</strong><p class="hint"><time>' + version.at + ' UTC</time> · ЦУП · пакет ' +
     ver(version.number) + '</p><p>' + version.detail + '</p></li>'
@@ -221,7 +212,7 @@ function renderContent(model) {
 
 function groundStatus(model) {
   function memberRow(member) {
-    const device = state.devices[member.id];
+    const device = activeBriefing().devices[member.id];
     const item = device.legs[view.leg];
     const received = item.snapshot.number;
     return '<div class="ground-row"><strong>' + memberName(model.pack.type, member.id) + '</strong><p class="hint">' +
@@ -245,7 +236,7 @@ function deviceStatus(model) {
   const status = device.online ? 'Связь включена' : 'Нет связи';
   const actions = button('sync', 'Синхронизировать это плечо', { primary: old || model.loadUpdate, disabled: !device.online }) +
     button('review', 'Ознакомился с пакетом ' + ver(pack.number), { primary: device.online && !old && !model.loadUpdate && !reviewed, disabled: !device.online || old || reviewed }) +
-    button(change, device.online ? 'Имитировать потерю связи' : 'Восстановить связь');
+    (teamSession ? '' : button(change, device.online ? 'Имитировать потерю связи' : 'Восстановить связь'));
   return '<section class="side-panel"><h2>Устройство · ' + memberLabel(view.type, view.role) + '</h2><p class="hint">' +
     status + '</p><dl class="side-data"><div><dt>Версия на устройстве</dt><dd>' + ver(pack.number) +
     '</dd></div><div><dt>Синхронизация</dt><dd>' + receipt.checkedAt + ' UTC</dd></div>' +
@@ -260,11 +251,11 @@ function scenarios(model) {
     button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
     (ofpDocument(model.pack)?.status === 'review-needed' ? button('release-ofp', 'Выпустить новую редакцию учебного OFP') : '') +
     button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) }) :
-    button('show-ground', 'Перейти в ЦУП');
+    teamSession ? '' : button('show-ground', 'Перейти в ЦУП');
   return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
     (model.dispatch ? 'ЦУП меняет борт в пределах назначенного типа ВС. Экипаж получает новую версию пакета.' :
       'В ЦУП можно заменить борт или выпустить новую ведомость. Затем вернитесь к экипажу и проверьте его пакет.') +
-    '</p><div class="actions">' + controls + button('reset', 'Сбросить сценарий брифинга') + '</div></section>';
+    '</p><div class="actions">' + controls + (teamSession ? '' : button('reset', 'Сбросить сценарий брифинга')) + '</div></section>';
 }
 
 function render() {
@@ -297,6 +288,7 @@ function render() {
   else renderJourney(model);
   byId('side').innerHTML = briefing ? (model.dispatch ? groundStatus(model) : deviceStatus(model)) + scenarios(model) : journeySidebar(model);
   showStorage();
+  renderTeamStatus();
 }
 
 const messages = {
@@ -376,7 +368,7 @@ function renderDocument(id) {
     (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
   byId('document-dialog').dataset.ofpKey = id === 'ofp' ? ofpKey(model.pack, view.leg) : '';
-  byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady ||
+  byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady || !teamCanWrite() ||
     !mayConfirmOfp(model, view.role) || Boolean(currentOfpConfirmation(model.pack, view.leg));
 }
 
@@ -393,6 +385,7 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('change', event => {
   const { id, value } = event.target;
+  if (teamSession && (id === 'choose-flight' || id === 'choose-role')) return;
   if (id === 'choose-flight' && Object.hasOwn(demoFlights, value)) {
     view.flightId = value;
     if (!sessions.has(view.type)) sessions.set(view.type, createState(view.type));
@@ -419,6 +412,10 @@ document.addEventListener('click', event => {
   if (doc) { openDocument(doc); return; }
   if (!(leg || tab || action || scope || point || phase)) return;
   if (action && !storageReady) return;
+  if (action && teamSession) {
+    void sendTeamOperation({ kind: 'briefing', action, leg: view.leg, package: details().pack.number });
+    return;
+  }
 
   if (leg !== undefined) { view.leg = Number(leg); view.point = null; resetPlannerView(); }
   if (tab) { view.tab = tab; view.phase = 'briefing'; }
@@ -454,4 +451,4 @@ document.addEventListener('click', event => {
 window.addEventListener('resize', renderMaps);
 try { setAppearance(localStorage.getItem(appearanceKey)); } catch { /* Default appearance remains usable. */ }
 render();
-void startCrewStorage();
+void startCrewStorage().then(restoreTeamSession);

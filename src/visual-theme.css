@@ -469,3 +469,26 @@ dialog::backdrop { background: #081810bb; }
 .pf-pm-form .action { margin-top: 6px; }
 .ofp-confirmed { color: var(--teal); }
 #document-detail .ofp-decision { margin-top: 14px; }
+
+#open-team { min-height: 36px; }
+#team-status { color: var(--teal); font-weight: 720; }
+#team-status.team-disconnected { color: var(--amber); }
+.team-invites { margin-block: 10px; padding: 0; list-style: none; }
+.team-invites li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 7px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.team-invites input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  padding: 6px;
+  background: var(--input);
+  color: var(--ink);
+  font: inherit;
+}

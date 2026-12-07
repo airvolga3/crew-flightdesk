@@ -218,7 +218,7 @@ dialog form { margin-top: 18px; }
   </div>
 </header>
 <main class="shell" id="app-shell">
-  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><span id="storage-status" class="store-status" role="status"></span></div>
+  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
       <div class="flight-meta"><strong id="active-flight"></strong><span>18 января 2027 · UTC</span></div>
@@ -257,5 +257,10 @@ dialog form { margin-top: 18px; }
 <dialog id="attachment-dialog" aria-labelledby="attachment-name">
   <h2 id="attachment-name"></h2><div id="attachment-detail"></div>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть вложение</button><a class="action download" id="attachment-download" download hidden>Скачать оригинал</a></form>
+</dialog>
+<dialog id="team-dialog" aria-labelledby="team-title">
+  <h2 id="team-title">Общий рейс экипажа и ЦУП</h2>
+  <div class="team-body"></div><p id="team-feedback" class="hint" role="status"></p>
+  <form method="dialog" class="dialog-actions"><button class="action">Закрыть</button></form>
 </dialog>
 <script>

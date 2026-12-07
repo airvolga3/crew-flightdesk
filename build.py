@@ -1,4 +1,6 @@
 from pathlib import Path
+from os import environ
+from json import dumps
 from base64 import b64encode
 from hashlib import sha256
 project = Path(__file__).resolve().parent
@@ -6,7 +8,7 @@ root = project / 'src'
 docs = project / 'docs'
 scripts = ['flight-data.js','documents.js','model.js','map-base.js','map.js',
            'journey-model.js','duty-schedule.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js',
-           'map-interaction.js','planner-ui.js','role-briefing.js','ui.js']
+           'map-interaction.js','planner-ui.js','role-briefing.js','team-sync.js','ui.js']
 def encoded_asset(name):
     return 'url(data:image/jpeg;base64,' + b64encode((root/name).read_bytes()).decode('ascii') + ')'
 
@@ -24,6 +26,8 @@ head = ((root/'header.html').read_text()
         .replace('/* CREW_WINTER_THEME */',winter)
         .replace('/* CREW_PLANNER */',(root/'planner.css').read_text()))
 body = '\n'.join((root/file).read_text() for file in scripts)
+for name in ['FLIGHTDESK_SYNC_API', 'FLIGHTDESK_TEAM_PORTAL']:
+    body = body.replace(f"'__{name}__'", dumps(environ.get(name, '').rstrip('/')))
 foot = '\n</script>\n</body>\n</html>\n'
 install = '''<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">

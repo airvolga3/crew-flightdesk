@@ -674,6 +674,29 @@ dialog::backdrop { background: #081810bb; }
 .ofp-confirmed { color: var(--teal); }
 #document-detail .ofp-decision { margin-top: 14px; }
 
+#open-team { min-height: 36px; }
+#team-status { color: var(--teal); font-weight: 720; }
+#team-status.team-disconnected { color: var(--amber); }
+.team-invites { margin-block: 10px; padding: 0; list-style: none; }
+.team-invites li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  gap: 7px;
+  align-items: end;
+  margin-bottom: 8px;
+}
+.team-invites input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  padding: 6px;
+  background: var(--input);
+  color: var(--ink);
+  font: inherit;
+}
+
 .winter-ornament { display: none; }
 
 :root[data-view-theme="winter"] {
@@ -954,7 +977,7 @@ dialog::backdrop { background: #081810bb; }
   </div>
 </header>
 <main class="shell" id="app-shell">
-  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><span id="storage-status" class="store-status" role="status"></span></div>
+  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
       <div class="flight-meta"><strong id="active-flight"></strong><span>18 января 2027 · UTC</span></div>
@@ -993,6 +1016,11 @@ dialog::backdrop { background: #081810bb; }
 <dialog id="attachment-dialog" aria-labelledby="attachment-name">
   <h2 id="attachment-name"></h2><div id="attachment-detail"></div>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть вложение</button><a class="action download" id="attachment-download" download hidden>Скачать оригинал</a></form>
+</dialog>
+<dialog id="team-dialog" aria-labelledby="team-title">
+  <h2 id="team-title">Общий рейс экипажа и ЦУП</h2>
+  <div class="team-body"></div><p id="team-feedback" class="hint" role="status"></p>
+  <form method="dialog" class="dialog-actions"><button class="action">Закрыть</button></form>
 </dialog>
 <script>
 const pilots = [
@@ -1373,6 +1401,19 @@ function migrateAircraftDesignation(type, briefing, trips = [], drafts = []) {
 
 function current(state, index) { return state.versions[index].at(-1); }
 function cached(state, context) { return state.devices[context.role].legs[context.leg].snapshot; }
+function briefingModel(state, role, leg) {
+  const dispatch = role === 'ground';
+  const latest = current(state, leg);
+  const device = state.devices[role];
+  const receipt = device?.legs[leg];
+  const pack = dispatch ? latest : receipt.snapshot;
+  return {
+    dispatch, device, receipt, pack, latest,
+    old: !dispatch && device.online && pack.number !== latest.number,
+    loadUpdate: !dispatch && device.online && pack.number === latest.number && pack.load?.confirmedAt !== latest.load?.confirmedAt,
+  };
+}
+
 function canConfirmLoad(pack) {
   return Boolean(pack.load && !pack.load.confirmedAt && pack.docs.some(doc => doc.id === 'lir' && doc.status === 'issued'));
 }
@@ -2048,18 +2089,20 @@ const newBriefingDecision = () => ({ assignment: null, confirmations: [] });
 const briefingDecisions = Object.fromEntries(Object.keys(fleet).map(type => [
   type, legs.map(newBriefingDecision),
 ]));
+let sharedFlight = null;
+const decisionsFor = type => sharedFlight?.type === type ? sharedFlight.decisions : briefingDecisions[type];
 const pilotRoles = ['captain', 'firstOfficer'];
 
-function assignPilotDuties(type, leg, actor, pf, at) {
-  const decision = briefingDecisions[type]?.[leg];
+function assignPilotDuties(type, leg, actor, pf, at, decisions = decisionsFor(type)) {
+  const decision = decisions?.[leg];
   if (!decision || actor !== 'captain' || !pilotRoles.includes(pf) || decision.assignment?.pf === pf) return false;
   const pm = pilotRoles.find(role => role !== pf);
   decision.assignment = { pf, pm, at, revision: (decision.assignment?.revision ?? 0) + 1 };
   return true;
 }
 
-function pilotDuty(type, leg, role) {
-  const assignment = briefingDecisions[type]?.[leg]?.assignment;
+function pilotDuty(type, leg, role, decisions = decisionsFor(type)) {
+  const assignment = decisions?.[leg]?.assignment;
   if (assignment?.pf === role) return 'PF';
   if (assignment?.pm === role) return 'PM';
   return null;
@@ -2073,8 +2116,8 @@ function ofpKey(pack, leg) {
     pack.load?.revision ?? null, pack.cargoMass]);
 }
 
-function currentOfpConfirmation(pack, leg) {
-  const record = briefingDecisions[pack.type][leg].confirmations.at(-1);
+function currentOfpConfirmation(pack, leg, decisions = decisionsFor(pack.type)) {
+  const record = decisions[leg].confirmations.at(-1);
   return ofpDocument(pack)?.status === 'issued' && record?.key === ofpKey(pack, leg) ? record : null;
 }
 
@@ -2083,18 +2126,18 @@ function mayConfirmOfp(model, actor) {
     ofpDocument(model.pack)?.status === 'issued';
 }
 
-function confirmBriefingOfp(model, leg, actor, openKey, at) {
+function confirmBriefingOfp(model, leg, actor, openKey, at, decisions = decisionsFor(model.pack.type)) {
   if (!mayConfirmOfp(model, actor) || openKey !== ofpKey(model.pack, leg) ||
-      currentOfpConfirmation(model.pack, leg)) return false;
+      currentOfpConfirmation(model.pack, leg, decisions)) return false;
   const { pack } = model;
-  briefingDecisions[pack.type][leg].confirmations.push({
+  decisions[leg].confirmations.push({
     key: openKey, actor, at, aircraft: pack.aircraft, package: pack.number, revision: ofpDocument(pack).version,
   });
   return true;
 }
 
 function pfPmSection(type, leg) {
-  const assignment = briefingDecisions[type][leg].assignment;
+  const assignment = decisionsFor(type)[leg].assignment;
   const card = (code, description, role) => '<div><dt>' + code + ' · ' + description + '</dt><dd>' +
     (role ? memberName(type, role) : 'Ожидает назначения') + '</dd>' +
     (role ? '<span>' + (role === 'captain' ? 'КВС' : 'Второй пилот') + '</span>' : '') + '</div>';
@@ -2103,7 +2146,7 @@ function pfPmSection(type, leg) {
     '<option value="">Выберите пилота</option>' +
     pilotRoles.map(role => '<option value="' + role + '"' + (assignment?.pf === role ? ' selected' : '') + '>' +
       memberLabel(type, role) + '</option>').join('') + '</select></label>' +
-    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
+    '<p class="hint">Второй участник пары получает роль PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Сохранить назначение</button></form>' : '';
   return '<section class="briefing-decision pf-pm-section"><h3>PF и PM на плече ' + (leg + 1) + '</h3>' +
     '<dl class="pf-pm-pair">' + card('PF', 'пилотирует', assignment?.pf) +
     card('PM', 'контролирует', assignment?.pm) + '</dl>' +
@@ -2115,7 +2158,7 @@ function ofpConfirmationSection(model, leg, inDocument = false) {
   const { pack } = model;
   const doc = ofpDocument(pack);
   const record = currentOfpConfirmation(pack, leg);
-  const last = briefingDecisions[pack.type][leg].confirmations.at(-1);
+  const last = decisionsFor(pack.type)[leg].confirmations.at(-1);
   const offline = !model.dispatch && !model.device.online;
   const stale = model.old || model.loadUpdate;
   const approved = record && !stale;
@@ -2136,6 +2179,11 @@ function ofpConfirmationSection(model, leg, inDocument = false) {
 
 function savePilotDuties(form) {
   if (!storageReady || view.phase !== 'briefing' || view.tab !== 'overview' || !form.reportValidity()) return;
+  if (teamSession) {
+    void sendTeamOperation({ kind: 'assignment', leg: view.leg, pf: form.elements.pilot.value,
+      previous: decisionsFor(view.type)[view.leg].assignment?.revision ?? 0 });
+    return;
+  }
   if (!assignPilotDuties(view.type, view.leg, view.role, form.elements.pilot.value, new Date().toISOString())) return;
   renderContent(details());
   byId('assign-pilot-duties').querySelector('button').focus({ preventScroll: true });
@@ -2147,6 +2195,10 @@ function saveOfpConfirmation() {
   const dialog = byId('document-dialog');
   if (!storageReady || !dialog.open) return;
   const model = details();
+  if (teamSession) {
+    void sendTeamOperation({ kind: 'ofp', leg: view.leg, key: dialog.dataset.ofpKey });
+    return;
+  }
   if (!confirmBriefingOfp(model, view.leg, view.role, dialog.dataset.ofpKey, new Date().toISOString())) {
     renderDocument('ofp');
     return;
@@ -2159,6 +2211,7 @@ function saveOfpConfirmation() {
 }
 
 const preparationChecks = Object.fromEntries(Object.keys(fleet).map(type => [type, [{}, {}]]));
+const checksFor = type => sharedFlight?.type === type ? sharedFlight.checks : preparationChecks[type];
 
 const preparationTasks = {
   package: ['Сверить задание и свою роль', 'Проверьте номер рейса, плечо, борт, версию пакета и назначение экипажа.', ['dispatch', 'crew']],
@@ -2197,36 +2250,36 @@ const preparationRoles = {
 
 const pilotPreparation = { PF: ['pfDeparture', 'pfRoute'], PM: ['pmCrosscheck', 'pmUpdates'] };
 
-function preparationItems(type, role, leg = 0) {
+function preparationItems(type, role, leg = 0, decisions = decisionsFor(type)) {
   const member = members(type).find(candidate => candidate.id === role);
   if (!member) return [];
   const profile = preparationRoles[role] ??
     (member.label.startsWith('Бортоператор') ? preparationRoles.loadOperator : preparationRoles.technician);
-  const duty = pilotDuty(type, leg, role);
+  const duty = pilotDuty(type, leg, role, decisions);
   return ['package', ...profile, ...(pilotPreparation[duty] ?? [])];
 }
 
-function preparationItem(pack, leg, role, id) {
+function preparationItem(pack, leg, role, id, checks = checksFor(pack.type), decisions = decisionsFor(pack.type)) {
   const [label, hint, sourceIds] = preparationTasks[id];
   const sources = sourceIds.map(source => pack.docs.find(doc => doc.id === source));
   const pending = sources.filter(doc => doc?.status !== 'issued');
   const source = [pack.aircraft, id === 'package' ? pack.number : null,
     ...sources.map(doc => doc ? [doc.id, doc.version, doc.status, doc.at] : null)];
   if (/^(pf|pm)/.test(id)) {
-    const assignment = briefingDecisions[pack.type][leg].assignment;
+    const assignment = decisions[leg].assignment;
     source.push(assignment?.revision, assignment?.at);
   }
   const revision = JSON.stringify(source);
-  const saved = preparationChecks[pack.type][leg][role]?.[id];
+  const saved = checks[leg][role]?.[id];
   return { id, label, hint, sources: sources.filter(Boolean), pending, revision,
     marked: saved && saved.revision === revision && !pending.length ? saved.at : null,
     revisit: Boolean(saved && saved.revision !== revision) };
 }
 
-function applyPreparationCheck(pack, leg, role, id, action, at) {
-  if (!preparationItems(pack.type, role, leg).includes(id)) return false;
-  const item = preparationItem(pack, leg, role, id);
-  const crew = preparationChecks[pack.type][leg];
+function applyPreparationCheck(pack, leg, role, id, action, at, checks = checksFor(pack.type), decisions = decisionsFor(pack.type)) {
+  if (!preparationItems(pack.type, role, leg, decisions).includes(id)) return false;
+  const item = preparationItem(pack, leg, role, id, checks, decisions);
+  const crew = checks[leg];
   if (action === 'mark' && !item.marked && !item.pending.length) {
     (crew[role] ??= {})[id] = { revision: item.revision, at };
     return true;
@@ -2278,7 +2331,7 @@ function preparationChecklist(model, leg, teamOpen = false) {
         task.sources.map(doc => '<button type="button" class="action" data-doc="' + doc.id + '">' +
           doc.short + '</button>').join('') + '</div></div><div class="prep-control">' + status + button +
         '<button type="button" class="action" data-prep-check="' + action + '" aria-label="' + actionText + ' · ' + task.label +
-        '"' + (!storageReady || outdated || task.pending.length ? ' disabled' : '') + '>' + actionText + '</button></div></li>';
+        '"' + (!storageReady || !teamCanWrite() || outdated || task.pending.length ? ' disabled' : '') + '>' + actionText + '</button></div></li>';
     }).join('') + '</ol>' : '') + team + '</section>';
 }
 
@@ -2289,6 +2342,12 @@ function changePreparationCheck(control) {
   const checklist = control.closest('.prep-checklist');
   const id = control.closest('[data-prep-item]').dataset.prepItem;
   const action = control.dataset.prepCheck;
+  if (teamSession) {
+    const item = preparationItem(model.pack, view.leg, view.role, id);
+    void sendTeamOperation({ kind: 'check', leg: view.leg, id, action,
+      source: item.revision, previous: item.marked });
+    return;
+  }
   if (!applyPreparationCheck(model.pack, view.leg, view.role, id, action, new Date().toISOString())) return;
 
   // Refresh only the checklist so unsaved entries in the fuel form stay in place.
@@ -2545,9 +2604,9 @@ const formMessage = '<p class="form-message" role="status" hidden></p>';
 
 function journeyContext(model, index = view.leg) {
   const trip = journeys[view.type][index];
-  const pack = index === view.leg ? model.pack : model.dispatch ? current(state,index) : cached(state,{ role:view.role, leg:index });
+  const pack = index === view.leg ? model.pack : model.dispatch ? current(activeBriefing(),index) : cached(activeBriefing(),{ role:view.role, leg:index });
   const active = makeBasis(pack,index);
-  const knownOld = !model.dispatch && model.device.online && pack.number !== current(state,index).number;
+  const knownOld = !model.dispatch && model.device.online && pack.number !== current(activeBriefing(),index).number;
   const comparable = Boolean(trip.basis || (!knownOld && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued')));
   return { trip, pack, active, basis: trip.basis || active, comparable };
 }
@@ -3396,6 +3455,283 @@ function roleBriefing(model) {
     '</div></section>';
 }
 
+const configuredSyncApi = "";
+const teamPortal = "https://crew-flightdesk-sync.vx6srt2k2y.chatgpt.site";
+const teamApi = configuredSyncApi || (['localhost', '127.0.0.1'].includes(location.hostname) ? location.origin : '');
+const teamStorageKey = 'crew-flightdesk-team-v1';
+const invitationPattern = /^([a-f0-9]{24})\.([a-f0-9]{48})$/;
+let teamSession = null;
+let teamTimer = null;
+let soloView = null;
+let teamConnecting = false;
+
+function teamCanWrite() { return !teamSession || (teamSession.connected && !teamSession.sending); }
+
+function renderTeamStatus() {
+  const panel = byId('team-status');
+  if (!panel) return;
+  panel.textContent = !teamSession ? '' :
+    teamSession.sending ? 'Отправляем изменение…' : teamSession.connected ?
+      'Подключено · ' + memberLabel(sharedFlight.type, teamSession.role) :
+      'Нет связи · показан последний снимок';
+  panel.classList.toggle('team-disconnected', Boolean(teamSession && !teamSession.connected));
+}
+
+function rememberTeam() {
+  try {
+    if (!teamSession) sessionStorage.removeItem(teamStorageKey);
+    else sessionStorage.setItem(teamStorageKey, JSON.stringify({
+      id: teamSession.id, token: teamSession.token, invites: teamSession.invites,
+    }));
+  } catch { /* The invitation still works for the life of this tab. */ }
+}
+
+function teamAddress(id, token) {
+  const url = new URL(location.pathname, location.origin);
+  url.hash = 'team=' + id + '.' + token;
+  return url.href;
+}
+
+function readTeamInvite(value) {
+  const trimmed = value.trim();
+  const match = (trimmed.startsWith('http') ? new URL(trimmed).hash.replace(/^#team=/, '') : trimmed).match(invitationPattern);
+  if (!match) throw new Error('Вставьте персональную ссылку-приглашение.');
+  return { id: match[1], token: match[2] };
+}
+
+function teamDialogBody() {
+  const dialog = byId('team-dialog');
+  if (!teamSession) {
+    dialog.querySelector('.team-body').innerHTML = !teamApi ?
+      (teamPortal ? '<p class="hint">Общие учебные рейсы открываются на закрытой странице Sites.</p>' +
+        '<a class="action download" href="' + teamPortal + '">Открыть командную версию</a>' :
+        '<p class="hint">Откройте веб-версию с подключённым сервером синхронизации.</p>') :
+      '<p class="hint">Общие данные учебного рейса · PF/PM, предполётные чек-листы, версии пакетов и подтверждения OFP. ' +
+      'Локальные записи не переносятся в новую комнату.</p>' +
+      '<button class="action primary" type="button" data-team-create>Создать комнату · ' + flightLabel(view.flightId) + '</button>' +
+      '<form class="ops-form" id="team-join"><label>Персональная ссылка<input name="invite" type="text" required autocapitalize="off" autocomplete="off"></label>' +
+      '<button type="submit" class="action">Присоединиться</button></form>';
+    return;
+  }
+  const { type } = sharedFlight;
+  const roles = ['ground', ...members(type).map(member => member.id)];
+  const inviteList = teamSession.invites ? '<p class="hint">Передайте каждому участнику его ссылку. Она открывает доступ от имени указанной роли.</p>' +
+    '<ul class="team-invites">' + roles.map(role => '<li><label>' + memberLabel(type, role) +
+      '<input type="url" readonly value="' + teamAddress(teamSession.id, teamSession.invites[role]) + '"></label>' +
+      '<button type="button" class="action" data-team-copy="' + role + '">Копировать</button></li>').join('') + '</ul>' : '';
+  const until = new Date(teamSession.expires).toISOString();
+  dialog.querySelector('.team-body').innerHTML = '<p><strong>' + flightLabel(flightForType(type).id) + '</strong> · ' +
+    memberLabel(type, teamSession.role) + '</p><p class="hint">Комната открыта до ' + shortUTC(until) + ' UTC.</p>' +
+    inviteList + '<button type="button" class="action" data-team-leave>Выйти из комнаты</button>';
+}
+
+function teamMessage(message) {
+  byId('team-feedback').textContent = message;
+  byId('feedback').textContent = message;
+  const inline = byId('team-message');
+  inline.textContent = message;
+  setTimeout(() => { if (inline.textContent === message && !teamConnecting) inline.textContent = ''; }, 6500);
+}
+
+async function teamRequest(path, { token, data } = {}) {
+  const headers = token ? { Authorization: 'Bearer ' + token } : {};
+  if (data) headers['Content-Type'] = 'application/json';
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 8000);
+  try {
+    const response = await fetch(teamApi + path, { method: data ? 'POST' : 'GET', headers, cache: 'no-store',
+      credentials: 'same-origin', signal: abort.signal, body: data ? JSON.stringify(data) : undefined });
+    return { status: response.status, body: response.status === 204 ? null : await response.json() };
+  } finally { clearTimeout(timer); }
+}
+
+function updateTeamView() {
+  const fuel = document.querySelector('[data-form="fuel-request"]');
+  const draft = fuel ? new FormData(fuel) : null;
+  const assignment = byId('assign-pilot-duties')?.elements.pilot;
+  const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
+    assignment.value : null;
+  if (['briefing', 'preparation'].includes(view.phase)) {
+    render();
+    const nextFuel = document.querySelector('[data-form="fuel-request"]');
+    if (draft && nextFuel) for (const [field, value] of draft) nextFuel.elements[field].value = value;
+    if (tentative !== null && byId('assign-pilot-duties')) byId('assign-pilot-duties').elements.pilot.value = tentative;
+  } else renderTeamStatus();
+  const dialog = byId('document-dialog');
+  if (dialog.open && dialog.dataset.ofpKey) {
+    const same = dialog.dataset.ofpKey === ofpKey(details().pack, view.leg);
+    byId('confirm-current-ofp').hidden = !same || !teamCanWrite() || !mayConfirmOfp(details(), view.role) ||
+      Boolean(currentOfpConfirmation(details().pack, view.leg));
+    if (same) {
+      const currentStatus = byId('document-detail').querySelector('.ofp-decision');
+      if (currentStatus) currentStatus.outerHTML = ofpConfirmationSection(details(), view.leg, true);
+    }
+  }
+}
+
+function applyTeamSnapshot(session, snapshot, force = false) {
+  if (teamSession !== session || snapshot.seq < session.seq) return;
+  const changed = snapshot.seq !== session.seq;
+  session.seq = snapshot.seq;
+  session.connected = true;
+  sharedFlight = snapshot.flight;
+  if (changed || force) updateTeamView();
+  else renderTeamStatus();
+}
+
+function enterTeam(connection, snapshot) {
+  const { type, ...oldView } = view;
+  soloView = oldView;
+  teamSession = { ...connection, role: snapshot.role, seq: 0, expires: snapshot.expires, connected: true };
+  const flight = flightForType(snapshot.flight.type);
+  Object.assign(view, { flightId: flight.id, role: snapshot.role, leg: 0, phase: 'briefing', tab: 'overview',
+    point: null, mapScope: 'leg' });
+  rememberTeam();
+  applyTeamSnapshot(teamSession, snapshot, true);
+  teamDialogBody();
+  scheduleTeamPoll();
+}
+
+function leaveTeam(message = 'Вы вышли из учебной комнаты.') {
+  clearTimeout(teamTimer);
+  teamSession = null;
+  sharedFlight = null;
+  if (soloView) Object.assign(view, soloView);
+  soloView = null;
+  rememberTeam();
+  render();
+  teamDialogBody();
+  teamMessage(message);
+}
+
+function scheduleTeamPoll() {
+  clearTimeout(teamTimer);
+  if (teamSession) teamTimer = setTimeout(pollTeam, document.hidden ? 10000 : 2000);
+}
+
+async function pollTeam() {
+  const session = teamSession;
+  if (!session) return;
+  if (session.loading || session.sending) return scheduleTeamPoll();
+  session.loading = true;
+  try {
+    const response = await teamRequest('/v1/rooms/' + session.id + '?since=' + session.seq, { token: session.token });
+    if (teamSession !== session) return;
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      leaveTeam(response.body.error);
+    } else if (response.status === 204) {
+      session.connected = true;
+      renderTeamStatus();
+    } else if (response.status === 200) {
+      applyTeamSnapshot(session, response.body);
+    } else throw new Error('Сервер временно недоступен.');
+  } catch {
+    if (teamSession === session) {
+      session.connected = false;
+      renderTeamStatus();
+    }
+  } finally {
+    session.loading = false;
+    if (teamSession === session) scheduleTeamPoll();
+  }
+}
+
+async function sendTeamOperation(operation) {
+  const session = teamSession;
+  if (!session || !teamCanWrite()) {
+    teamMessage('Подождите восстановления связи или окончания отправки.');
+    return;
+  }
+  session.sending = true;
+  renderTeamStatus();
+  try {
+    const response = await teamRequest('/v1/rooms/' + session.id, { token: session.token, data: operation });
+    if (teamSession !== session) return;
+    session.sending = false;
+    if (response.status === 401 || response.status === 403 || response.status === 404) return leaveTeam(response.body.error);
+    if (response.status === 200 || response.status === 409) {
+      applyTeamSnapshot(session, response.body, true);
+      if (response.status === 200 && operation.kind === 'ofp' && byId('document-dialog').open) renderDocument('ofp');
+      teamMessage(response.body.error || 'Изменение опубликовано для участников комнаты.');
+      return;
+    }
+    throw new Error(response.body?.error || 'Сервер временно недоступен.');
+  } catch {
+    if (teamSession !== session) return;
+    session.connected = false;
+    teamMessage('Сервер не подтвердил запись. Статус обновится после восстановления связи.');
+  } finally {
+    session.sending = false;
+    if (teamSession === session) {
+      renderTeamStatus();
+      scheduleTeamPoll();
+    }
+  }
+}
+
+async function connectTeam(invitation) {
+  if (!teamApi || teamConnecting || teamSession) return;
+  teamConnecting = true;
+  teamMessage(invitation ? 'Проверяем приглашение…' : 'Создаём комнату…');
+  try {
+    const response = invitation ? await teamRequest('/v1/rooms/' + invitation.id, { token: invitation.token }) :
+      await teamRequest('/v1/rooms', { data: { type: view.type } });
+    if (response.status !== (invitation ? 200 : 201)) throw new Error(response.body?.error || 'Подключение не удалось.');
+    const { id, invites } = response.body;
+    enterTeam(invitation ?? { id, token: invites.ground, invites }, response.body);
+    teamMessage('Подключено к учебному рейсу.');
+  } catch (error) {
+    teamMessage(error.message.startsWith('Failed to fetch') ? 'Сервер недоступен.' : error.message);
+  } finally { teamConnecting = false; }
+}
+
+function restoreTeamSession() {
+  if (!teamApi) return;
+  const fragment = location.hash.match(/^#team=(.+)$/);
+  if (fragment) {
+    history.replaceState(null, '', location.pathname + location.search);
+    try { void connectTeam(readTeamInvite(fragment[1])); }
+    catch (error) { teamDialogBody(); byId('team-dialog').showModal(); teamMessage(error.message); }
+    return;
+  }
+  try {
+    const previous = JSON.parse(sessionStorage.getItem(teamStorageKey));
+    if (previous?.id && previous?.token) void connectTeam(previous);
+  } catch { /* A fresh invitation can always be used. */ }
+}
+
+document.addEventListener('submit', event => {
+  if (event.target.id !== 'team-join') return;
+  event.preventDefault();
+  try { void connectTeam(readTeamInvite(event.target.elements.invite.value)); }
+  catch (error) { teamMessage(error.message); }
+});
+
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.id === 'open-team') {
+    teamDialogBody();
+    byId('team-dialog').showModal();
+  }
+  if (button.hasAttribute('data-team-create')) void connectTeam(null);
+  if (button.hasAttribute('data-team-leave')) leaveTeam();
+  if (button.dataset.teamCopy && teamSession?.invites) {
+    const input = button.closest('li').querySelector('input');
+    const copy = navigator.clipboard?.writeText(input.value);
+    const select = () => { input.focus(); input.select(); teamMessage('Ссылка выделена для копирования.'); };
+    if (copy) copy.then(() => teamMessage('Персональная ссылка скопирована.')).catch(select);
+    else select();
+  }
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && teamSession) {
+    clearTimeout(teamTimer);
+    void pollTeam();
+  }
+});
+window.addEventListener('online', () => { if (teamSession) void pollTeam(); });
+
 const view = { flightId: 'DEMO707', get type() { return demoFlights[this.flightId].type; }, leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
 const sessions = new Map([[view.type, createState(view.type)]]);
 let state = sessions.get(view.type);
@@ -3411,26 +3747,17 @@ const button = (action, label, options = {}) =>
 const tag = (text, tone = '') => '<span class="tag ' + tone + '">' + text + '</span>';
 const notice = (title, body, tone = '') => '<div class="notice ' + tone + '"><strong>' + title + '</strong><p>' + body + '</p></div>';
 
-function details() {
-  const dispatch = view.role === 'ground';
-  const latest = current(state, view.leg);
-  const device = state.devices[view.role];
-  const receipt = device?.legs[view.leg];
-  const pack = dispatch ? latest : receipt.snapshot;
-  return {
-    dispatch, device, receipt, pack, latest,
-    old: !dispatch && device.online && pack.number !== latest.number,
-    loadUpdate: !dispatch && device.online && pack.number === latest.number && pack.load?.confirmedAt !== latest.load?.confirmedAt,
-  };
-}
+function activeBriefing() { return sharedFlight?.briefing ?? state; }
+function details() { return briefingModel(activeBriefing(), view.role, view.leg); }
 
 function renderNavigation() {
   const spec = fleet[view.type];
   const option = (id, label, active) => '<option value="' + id + '"' + (active === id ? ' selected' : '') + '>' + label + '</option>';
   const roleOptions = list => list.map(member => option(member.id, assignedMemberLabel(view.type, member), view.role)).join('');
-  byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight">' +
+  const lock = teamSession ? ' disabled' : '';
+  byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
-    '</select></label><label>Роль в демо<select id="choose-role"><optgroup label="Лётный экипаж этого рейса">' +
+    '</select></label><label>Роль в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
     '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
@@ -3596,7 +3923,7 @@ function setAppearance(theme) {
 }
 
 function changeLog(model) {
-  const history = state.versions[view.leg].filter(version => version.number <= model.pack.number).slice().reverse();
+  const history = activeBriefing().versions[view.leg].filter(version => version.number <= model.pack.number).slice().reverse();
   return '<ol class="timeline">' + history.map(version =>
     '<li><strong>' + version.reason + '</strong><p class="hint"><time>' + version.at + ' UTC</time> · ЦУП · пакет ' +
     ver(version.number) + '</p><p>' + version.detail + '</p></li>'
@@ -3619,7 +3946,7 @@ function renderContent(model) {
 
 function groundStatus(model) {
   function memberRow(member) {
-    const device = state.devices[member.id];
+    const device = activeBriefing().devices[member.id];
     const item = device.legs[view.leg];
     const received = item.snapshot.number;
     return '<div class="ground-row"><strong>' + memberName(model.pack.type, member.id) + '</strong><p class="hint">' +
@@ -3643,7 +3970,7 @@ function deviceStatus(model) {
   const status = device.online ? 'Связь включена' : 'Нет связи';
   const actions = button('sync', 'Синхронизировать это плечо', { primary: old || model.loadUpdate, disabled: !device.online }) +
     button('review', 'Ознакомился с пакетом ' + ver(pack.number), { primary: device.online && !old && !model.loadUpdate && !reviewed, disabled: !device.online || old || reviewed }) +
-    button(change, device.online ? 'Имитировать потерю связи' : 'Восстановить связь');
+    (teamSession ? '' : button(change, device.online ? 'Имитировать потерю связи' : 'Восстановить связь'));
   return '<section class="side-panel"><h2>Устройство · ' + memberLabel(view.type, view.role) + '</h2><p class="hint">' +
     status + '</p><dl class="side-data"><div><dt>Версия на устройстве</dt><dd>' + ver(pack.number) +
     '</dd></div><div><dt>Синхронизация</dt><dd>' + receipt.checkedAt + ' UTC</dd></div>' +
@@ -3658,11 +3985,11 @@ function scenarios(model) {
     button('load-revision', 'Выпустить новую ведомость на этом плече', { disabled: model.pack.loadChange }) +
     (ofpDocument(model.pack)?.status === 'review-needed' ? button('release-ofp', 'Выпустить новую редакцию учебного OFP') : '') +
     button('confirm-load', 'Имитировать подтверждение факта загрузки', { disabled: !canConfirmLoad(model.pack) }) :
-    button('show-ground', 'Перейти в ЦУП');
+    teamSession ? '' : button('show-ground', 'Перейти в ЦУП');
   return '<section class="side-panel scenario"><h2>Сценарии проверки</h2><p class="hint">' +
     (model.dispatch ? 'ЦУП меняет борт в пределах назначенного типа ВС. Экипаж получает новую версию пакета.' :
       'В ЦУП можно заменить борт или выпустить новую ведомость. Затем вернитесь к экипажу и проверьте его пакет.') +
-    '</p><div class="actions">' + controls + button('reset', 'Сбросить сценарий брифинга') + '</div></section>';
+    '</p><div class="actions">' + controls + (teamSession ? '' : button('reset', 'Сбросить сценарий брифинга')) + '</div></section>';
 }
 
 function render() {
@@ -3695,6 +4022,7 @@ function render() {
   else renderJourney(model);
   byId('side').innerHTML = briefing ? (model.dispatch ? groundStatus(model) : deviceStatus(model)) + scenarios(model) : journeySidebar(model);
   showStorage();
+  renderTeamStatus();
 }
 
 const messages = {
@@ -3774,7 +4102,7 @@ function renderDocument(id) {
     (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
   byId('document-dialog').dataset.ofpKey = id === 'ofp' ? ofpKey(model.pack, view.leg) : '';
-  byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady ||
+  byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady || !teamCanWrite() ||
     !mayConfirmOfp(model, view.role) || Boolean(currentOfpConfirmation(model.pack, view.leg));
 }
 
@@ -3791,6 +4119,7 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('change', event => {
   const { id, value } = event.target;
+  if (teamSession && (id === 'choose-flight' || id === 'choose-role')) return;
   if (id === 'choose-flight' && Object.hasOwn(demoFlights, value)) {
     view.flightId = value;
     if (!sessions.has(view.type)) sessions.set(view.type, createState(view.type));
@@ -3817,6 +4146,10 @@ document.addEventListener('click', event => {
   if (doc) { openDocument(doc); return; }
   if (!(leg || tab || action || scope || point || phase)) return;
   if (action && !storageReady) return;
+  if (action && teamSession) {
+    void sendTeamOperation({ kind: 'briefing', action, leg: view.leg, package: details().pack.number });
+    return;
+  }
 
   if (leg !== undefined) { view.leg = Number(leg); view.point = null; resetPlannerView(); }
   if (tab) { view.tab = tab; view.phase = 'briefing'; }
@@ -3852,7 +4185,7 @@ document.addEventListener('click', event => {
 window.addEventListener('resize', renderMaps);
 try { setAppearance(localStorage.getItem(appearanceKey)); } catch { /* Default appearance remains usable. */ }
 render();
-void startCrewStorage();
+void startCrewStorage().then(restoreTeamSession);
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('./service-worker.js').catch(() => {
