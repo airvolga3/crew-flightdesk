@@ -134,7 +134,44 @@ try {
     assert.equal(other.body.flight.journeys.length, 2);
     assert.equal(other.body.flight.journeys.every(item => !item.closed && item.entries.length === 0), true);
   }
-  console.log('PASS: independent HTTP clients, role access, private rooms, concurrent checklist writes, PF/PM on both legs, revised OFP confirmation, shared journal and acknowledged handover');
+  const freighter = (await fetchRoom('/v1/rooms', null, { type: 'b747' })).body;
+  const freighterPath = '/v1/rooms/' + freighter.id;
+  const cargo = (role, data) => fetchRoom(freighterPath, freighter.invites[role], data);
+  const brief = (role, action, packageId, leg = 1) => cargo(role, { kind: 'briefing', action, leg, package: packageId });
+  const original = freighter.flight.briefing.versions[1][0];
+  const originalKey = ofpKey(original, 1);
+  assert.equal((await cargo('captain', { kind: 'ofp', leg: 1, key: originalKey })).status, 200);
+  assert.equal((await cargo('firstOfficer', { ...actual, leg: 1, previous: 0 })).status, 200);
+  assert.equal((await brief('captain', 'station-change', 1)).status, 409);
+  assert.equal((await brief('ground', 'station-change', 1, 0)).status, 409);
+  const changed = await brief('ground', 'station-change', 1);
+  assert.equal(changed.status, 200, 'dispatch records the station ULD removal');
+  let nextPack = changed.body.flight.briefing.versions[1].at(-1);
+  assert.equal(nextPack.stationChange.massBefore - nextPack.cargoMass, 900);
+  assert.equal(nextPack.cargoMass, 21500);
+  assert.equal(nextPack.docs.find(doc => doc.id === 'notoc').status, 'review-needed');
+  assert.equal(nextPack.docs.find(doc => doc.id === 'performance').status, 'review-needed');
+  assert.deepEqual(changed.body.flight.briefing.versions[0], freighter.flight.briefing.versions[0]);
+  assert.equal((await cargo('captain', { kind: 'journey-close', leg: 1, previous: 1 })).status, 409);
+  assert.equal((await brief('ground', 'release-ofp', 2)).status, 409);
+  assert.equal((await brief('captain', 'accept-station-load', 2)).status, 409);
+  assert.equal((await brief('ground', 'release-station-docs', 2)).status, 200);
+  assert.equal((await brief('ground', 'confirm-load', 3)).status, 200);
+  assert.equal((await brief('captain', 'sync', 1)).status, 200);
+  assert.equal((await brief('firstOfficer', 'sync', 1)).status, 200);
+  assert.equal((await brief('firstOfficer', 'accept-station-load', 3)).status, 409);
+  assert.equal((await brief('captain', 'accept-station-load', 3)).status, 200);
+  assert.equal((await brief('ground', 'release-ofp', 3)).status, 200);
+  assert.equal((await cargo('captain', { kind: 'ofp', leg: 1, key: originalKey })).status, 409);
+  assert.equal((await brief('captain', 'sync', 3)).status, 200);
+  nextPack = (await cargo('ground')).body.flight.briefing.versions[1].at(-1);
+  assert.equal(nextPack.docs.find(doc => doc.id === 'notoc').version, 2);
+  assert.equal((await cargo('captain', { kind: 'ofp', leg: 1, key: ofpKey(nextPack, 1) })).status, 200);
+  const handover = await cargo('captain', { kind: 'journey-close', leg: 1, previous: 1 });
+  assert.equal(handover.status, 200);
+  assert.equal(handover.body.flight.journeys[1].basis.version, 4);
+  assert.equal(handover.body.flight.journeys[1].basis.cargo, 21500);
+  console.log('PASS: independent HTTP clients, role access, private rooms, concurrent checklist writes, PF/PM on both legs, revised OFP confirmation, shared journal, acknowledged handover and the second-leg load change');
 } finally {
   server.close();
 }

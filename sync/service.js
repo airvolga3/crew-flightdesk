@@ -1,7 +1,7 @@
 const roomLifetime = 7 * 86400 * 1000;
 const roomPattern = /^[a-f0-9]{24}$/;
 const invitePattern = /^[a-f0-9]{48}$/;
-const sharedActions = new Set(['sync', 'review', 'replace-aircraft', 'load-revision', 'release-ofp', 'confirm-load']);
+const sharedActions = new Set(['sync', 'review', 'replace-aircraft', 'load-revision', 'release-ofp', 'confirm-load', 'station-change', 'release-station-docs', 'accept-station-load']);
 const publicAppOrigin = 'https://airvolga3.github.io';
 
 const tokenBytes = count => Array.from(crypto.getRandomValues(new Uint8Array(count)), byte =>
@@ -38,7 +38,8 @@ function applySharedOperation(room, role, op, at) {
     return applyPreparationCheck(model.pack, leg, role, op.id, op.action, at, checks, decisions);
   }
   if (op.kind === 'briefing' && sharedActions.has(op.action) &&
-      (role !== 'ground' || op.package === model.latest.number)) {
+      (op.action !== 'station-change' || !room.journeys[leg].closed) &&
+      ((role !== 'ground' && op.action !== 'accept-station-load') || op.package === model.latest.number)) {
     return apply(briefing, op.action, { leg, role });
   }
   return false;

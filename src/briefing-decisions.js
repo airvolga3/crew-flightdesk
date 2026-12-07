@@ -36,7 +36,7 @@ function currentOfpConfirmation(pack, leg, decisions = decisionsFor(pack.type)) 
 
 function mayConfirmOfp(model, actor) {
   return actor === 'captain' && model.device?.online && !model.old && !model.loadUpdate &&
-    ofpDocument(model.pack)?.status === 'issued';
+    ofpDocument(model.pack)?.status === 'issued' && (!model.pack.stationChange || model.stationAccepted);
 }
 
 function confirmBriefingOfp(model, leg, actor, openKey, at, decisions = decisionsFor(model.pack.type)) {
@@ -76,7 +76,8 @@ function ofpConfirmationSection(model, leg, inDocument = false) {
   const stale = model.old || model.loadUpdate;
   const approved = record && !stale;
   const label = stale ? 'Пакет требует синхронизации' : doc.status !== 'issued' ?
-    'Ожидается выпущенный OFP' : approved ? (offline ? 'Подтверждён в сохранённой копии' : 'Подтверждён КВС') :
+    'Ожидается выпущенный OFP' : pack.stationChange && !model.stationAccepted ?
+    'Ожидается сверка комплекта загрузки КВС' : approved ? (offline ? 'Подтверждён в сохранённой копии' : 'Подтверждён КВС') :
     last ? 'Требуется новое подтверждение' : 'Ожидается подтверждение КВС';
   const stamped = approved ? 'КВС · ' + memberName(pack.type, record.actor) + ' · ' + shortUTC(record.at) + ' UTC' :
     last ? 'Предыдущее подтверждение · пакет ' + ver(last.package) + ' · OFP ред. ' + last.revision +

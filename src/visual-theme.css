@@ -488,3 +488,11 @@ dialog::backdrop { background: #081810bb; }
   color: var(--ink);
   font: inherit;
 }
+
+.station-change { margin-block: 14px; }
+.station-mass { font-size: 19px; font-weight: 600; }
+.station-mass span { color: var(--bronze); margin-inline-start: .45em; }
+.station-steps { margin: 10px 0 0; padding: 0; list-style: none; }
+.station-steps li { display: flex; flex-wrap: wrap; gap: 5px 10px; align-items: center; justify-content: space-between;
+  padding: 6px 0; border-top: 1px solid var(--line); }
+.station-change .inline-actions { margin-top: 8px; }

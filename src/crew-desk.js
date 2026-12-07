@@ -163,9 +163,12 @@ function deliverySection(trip, leg) {
     action + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button></div>';
   let control = '';
   if (view.role === 'captain' && !trip.closed) {
+    const pack = current(activeBriefing(), leg);
+    const awaitingOFP = pack.stationChange && !currentOfpConfirmation(pack, leg);
     control = '<p class="hint">Для передачи нужны подтверждённый OFP, четыре времени движения и топливо на взлёте и посадке. Передача фиксирует итог этого плеча.</p>' +
       (pending ? '<p class="hint">Подождите отправки записей с этого устройства.</p>' : '') +
-      withAction('deliver', 'Передать плечо в ЦУП', pending || !teamSession.journalReady || !teamCanWrite());
+      (awaitingOFP ? '<p class="hint">Подтвердите OFP после изменения загрузки.</p>' : '') +
+      withAction('deliver', 'Передать плечо в ЦУП', pending || awaitingOFP || !teamSession.journalReady || !teamCanWrite());
   } else if (view.role === 'ground' && trip.closed && !trip.receipt) {
     control = withAction('receive', 'Подтвердить получение в ЦУП', !teamCanWrite());
   }

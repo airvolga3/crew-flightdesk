@@ -53,7 +53,41 @@ function briefingModel(state, role, leg) {
     dispatch, device, receipt, pack, latest,
     old: !dispatch && device.online && pack.number !== latest.number,
     loadUpdate: !dispatch && device.online && pack.number === latest.number && pack.load?.confirmedAt !== latest.load?.confirmedAt,
+    stationAccepted: stationAcceptance(latest, state.devices.captain.legs[leg]),
   };
+}
+
+const stationUld = { id: 'DEMO-ULD-04', mass: 900 };
+const stationReviewDocs = ['notoc', 'performance'];
+
+function canStartStationChange(pack, leg) {
+  return pack.type === 'b747' && leg === 1 && pack.load?.mass === 22400 && !pack.loadChange &&
+    pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued');
+}
+
+function stationDocsIssued(pack) {
+  return stationReviewDocs.every(id => pack.docs.some(doc => doc.id === id && doc.status === 'issued'));
+}
+
+function canReleaseOfp(pack) {
+  return pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'review-needed') &&
+    (!pack.stationChange || stationDocsIssued(pack));
+}
+
+function stationLoadKey(pack) {
+  if (!pack.stationChange || !pack.load?.confirmedAt || !stationDocsIssued(pack)) return null;
+  return JSON.stringify([pack.aircraft, pack.stationChange.at, pack.load.revision, pack.load.confirmedAt,
+    ...stationReviewDocs.map(id => pack.docs.find(doc => doc.id === id).version)]);
+}
+
+function stationAcceptance(pack, receipt) {
+  const key = stationLoadKey(pack);
+  return key && receipt.stationAcceptance?.key === key ? receipt.stationAcceptance : null;
+}
+
+function canAcceptStationLoad(model, role) {
+  return role === 'captain' && model.device.online && !model.old && !model.loadUpdate &&
+    Boolean(stationLoadKey(model.pack)) && !model.stationAccepted;
 }
 
 function canConfirmLoad(pack) {
@@ -82,18 +116,26 @@ function apply(state, action, context) {
           ...previous, number: previous.number + 1, at: time, aircraft: spare, load: null, docs,
           reason: 'Замена борта на обоих плечах',
           detail: 'Борт ' + original + ' заменён на ' + spare + '. Документы, выпущенные для прежнего борта, отозваны.',
-          loadChange: false,
+          loadChange: false, stationChange: null,
         });
       });
       return true;
     }
-    if (action === 'load-revision' && !latest.loadChange) {
+    const station = action === 'station-change' && canStartStationChange(latest, leg);
+    if (station || (action === 'load-revision' && !latest.loadChange)) {
+      if (station) {
+        const [hour, minute] = legs[0].arrive.split(':').map(Number);
+        state.minute = Math.max(state.minute, (hour - 6) * 60 + minute);
+      }
       const time = nextTime(state);
       const oldSheet = latest.docs.find(doc => doc.id === 'loadsheet');
       const revision = oldSheet.version + 1;
-      const load = { revision, mass: 21500, source: 'Служба загрузки', confirmedAt: null };
+      const load = { revision, mass: station ? latest.cargoMass - stationUld.mass : 21500,
+        source: 'Служба загрузки', confirmedAt: null };
+      const stationChange = station ? { at: time, massBefore: latest.cargoMass } : null;
       const docs = latest.docs.map(doc => {
         if (doc.id === 'ofp' && doc.status === 'issued') return { ...doc, status: 'review-needed' };
+        if (station && stationReviewDocs.includes(doc.id)) return { ...doc, status: 'review-needed' };
         if (doc.id === 'loadcheck' && doc.status !== 'withdrawn') {
           return { ...doc, version: doc.version + 1, at: time, status: 'pending' };
         }
@@ -102,17 +144,29 @@ function apply(state, action, context) {
         }
         return { ...doc };
       });
-      const detail = latest.load ? 'Плановая масса груза изменена с 22 400 до 21 500 кг.' :
+      const detail = station ? 'Служба загрузки сообщила о снятии ' + stationUld.id + '. Масса груза уменьшилась на ' + kg(stationUld.mass) + '.' :
+        latest.load ? 'Плановая масса груза изменена с 22 400 до 21 500 кг.' :
         'Ведомость для борта ' + latest.aircraft + ' выпущена с плановой массой груза 21 500 кг.';
       state.versions[leg].push({
-        ...latest, number: latest.number + 1, at: time, load, cargoMass: load.mass, docs, loadChange: true,
-        reason: 'Выпущена новая загрузочная ведомость',
+        ...latest, number: latest.number + 1, at: time, load, cargoMass: load.mass, docs, loadChange: true, stationChange,
+        reason: station ? 'Позднее изменение загрузки на техпосадке' : 'Выпущена новая загрузочная ведомость',
         detail,
       });
       return true;
     }
-    const previousOfp = latest.docs.find(doc => doc.id === 'ofp');
-    if (action === 'release-ofp' && previousOfp?.status === 'review-needed') {
+    if (action === 'release-station-docs' && latest.stationChange && !stationDocsIssued(latest)) {
+      const time = nextTime(state);
+      const docs = latest.docs.map(doc => stationReviewDocs.includes(doc.id) ?
+        { ...doc, version: doc.version + 1, at: time, status: 'issued' } : doc);
+      state.versions[leg].push({
+        ...latest, number: latest.number + 1, at: time, docs,
+        reason: 'Перевыпущены документы после снятия ULD',
+        detail: 'В брифинге доступны новая редакция NOTOC и обновлённые исходные данные для взлётного расчёта.',
+      });
+      return true;
+    }
+    if (action === 'release-ofp' && canReleaseOfp(latest)) {
+      const previousOfp = latest.docs.find(doc => doc.id === 'ofp');
       const time = nextTime(state);
       const docs = latest.docs.map(doc => doc === previousOfp ?
         { ...doc, version: doc.version + 1, at: time, status: 'issued' } : { ...doc });
@@ -146,6 +200,10 @@ function apply(state, action, context) {
     if (receipt.snapshot.number !== latest.number) receipt.receivedAt = time;
     receipt.snapshot = structuredClone(latest);
     receipt.checkedAt = time;
+    return true;
+  }
+  if (action === 'accept-station-load' && canAcceptStationLoad(briefingModel(state, role, leg), role)) {
+    receipt.stationAcceptance = { key: stationLoadKey(latest), at: nextTime(state) };
     return true;
   }
   if (action === 'review' && receipt.snapshot.number === latest.number && receipt.reviewed !== latest.number) {

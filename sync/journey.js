@@ -47,7 +47,11 @@ function applyJourneyOperation(room, actor, operation, at) {
   if (!pilotRoles.includes(actor) || operation.previous !== trip.revision) return false;
   if (kind === 'journey-close' && actor === 'captain') {
     if (trip.closed) return 'unchanged';
-    const basis = trip.basis || confirmedJourneyBasis(room, leg);
+    const latest = current(room.briefing, leg);
+    if (latest.stationChange && !currentOfpConfirmation(latest, leg, room.decisions)) {
+      throw new Error('Для передачи второго плеча подтвердите OFP после изменения загрузки.');
+    }
+    const basis = latest.stationChange ? makeBasis(latest, leg) : trip.basis || confirmedJourneyBasis(room, leg);
     if (!basis) throw new Error('Для передачи нужен OFP, подтверждённый КВС.');
     if (actualTimes.some(([key]) => !trip.actual[key]) || trip.actual.takeoffFuel == null || trip.actual.landingFuel == null) {
       throw new Error('Перед передачей внесите четыре времени движения и топливо на взлёте и посадке.');
