@@ -24,7 +24,7 @@ function rememberTeam() {
   try {
     if (!teamSession) sessionStorage.removeItem(teamStorageKey);
     else sessionStorage.setItem(teamStorageKey, JSON.stringify({
-      id: teamSession.id, token: teamSession.token, invites: teamSession.invites,
+      id: teamSession.id, token: teamSession.token, invites: teamSession.invites, role: teamSession.role,
     }));
   } catch { /* The invitation still works for the life of this tab. */ }
 }
@@ -49,7 +49,7 @@ function teamDialogBody() {
       (teamPortal ? '<p class="hint">Общие учебные рейсы открываются на закрытой странице Sites.</p>' +
         '<a class="action download" href="' + teamPortal + '">Открыть командную версию</a>' :
         '<p class="hint">Откройте веб-версию с подключённым сервером синхронизации.</p>') :
-      '<p class="hint">Общие данные учебного рейса · PF/PM, предполётные чек-листы, версии пакетов и подтверждения OFP. ' +
+      '<p class="hint">Общие данные учебного рейса · брифинг, бортжурнал и передача итогов в ЦУП. ' +
       'Локальные записи не переносятся в новую комнату.</p>' +
       '<button class="action primary" type="button" data-team-create>Создать комнату · ' + flightLabel(view.flightId) + '</button>' +
       '<form class="ops-form" id="team-join"><label>Персональная ссылка<input name="invite" type="text" required autocapitalize="off" autocomplete="off"></label>' +
@@ -88,14 +88,43 @@ async function teamRequest(path, { token, data } = {}) {
   } finally { clearTimeout(timer); }
 }
 
+function teamFormDrafts() {
+  return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
+    const focus = form.contains(document.activeElement) ? document.activeElement : null;
+    return { kind: form.dataset.form, revision: form.dataset.revision, inputs: new FormData(form),
+      focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
+  });
+}
+
+function restoreTeamFormDrafts(drafts) {
+  for (const draft of drafts) {
+    const form = document.querySelector('[data-form="' + draft.kind + '"]');
+    if (!form) continue;
+    form.dataset.unsaved = '';
+    if (draft.revision !== undefined && form.dataset.revision !== draft.revision) {
+      form.dataset.revision = draft.revision;
+      form.querySelector('[data-journey-action="refresh-data"]').hidden = false;
+      badgeStatus(form, 'Другой участник обновил данные. Скопируйте нужные правки и откройте общую версию.');
+    }
+    for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
+    if (draft.focus) {
+      const field = form.elements[draft.focus];
+      field?.focus({ preventScroll: true });
+      if (field && draft.selection[0] != null) field.setSelectionRange?.(...draft.selection);
+    }
+  }
+}
+
 function updateTeamView() {
+  const drafts = teamFormDrafts();
   const fuel = document.querySelector('[data-form="fuel-request"]');
   const draft = fuel ? new FormData(fuel) : null;
   const assignment = byId('assign-pilot-duties')?.elements.pilot;
   const tentative = assignment && assignment.value !== [...assignment.options].find(option => option.defaultSelected)?.value ?
     assignment.value : null;
-  if (['briefing', 'preparation'].includes(view.phase)) {
+  if (['briefing', 'preparation', 'airborne', 'review'].includes(view.phase)) {
     render();
+    restoreTeamFormDrafts(drafts);
     const nextFuel = document.querySelector('[data-form="fuel-request"]');
     if (draft && nextFuel) for (const [field, value] of draft) nextFuel.elements[field].value = value;
     if (tentative !== null && byId('assign-pilot-duties')) byId('assign-pilot-duties').elements.pilot.value = tentative;
@@ -112,27 +141,39 @@ function updateTeamView() {
   }
 }
 
-function applyTeamSnapshot(session, snapshot, force = false) {
+function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   if (teamSession !== session || snapshot.seq < session.seq) return;
-  const changed = snapshot.seq !== session.seq;
+  const changed = snapshot.seq !== session.seq || session.connected !== connected;
   session.seq = snapshot.seq;
-  session.connected = true;
+  session.connected = connected;
   sharedFlight = snapshot.flight;
+  if (connected && changed && crewDatabase) {
+    const { role, seq, expires, flight } = snapshot;
+    void writeTeamRecord(teamRecordScope(session) + 'snapshot', { role, seq, expires, flight }).catch(() => {});
+  }
   if (changed || force) updateTeamView();
   else renderTeamStatus();
 }
 
-function enterTeam(connection, snapshot) {
+function enterTeam(connection, snapshot, connected = true) {
   const { type, ...oldView } = view;
   soloView = oldView;
-  teamSession = { ...connection, role: snapshot.role, seq: 0, expires: snapshot.expires, connected: true };
+  teamSession = { ...connection, role: snapshot.role, seq: 0, expires: snapshot.expires, connected, journalQueue: [] };
   const flight = flightForType(snapshot.flight.type);
   Object.assign(view, { flightId: flight.id, role: snapshot.role, leg: 0, phase: 'briefing', tab: 'overview',
     point: null, mapScope: 'leg' });
   rememberTeam();
-  applyTeamSnapshot(teamSession, snapshot, true);
+  applyTeamSnapshot(teamSession, snapshot, true, connected);
   teamDialogBody();
+  void loadTeamJournal(teamSession);
   scheduleTeamPoll();
+}
+
+function disconnectTeam(session) {
+  const wasConnected = session.connected;
+  session.connected = false;
+  if (wasConnected) updateTeamView();
+  else renderTeamStatus();
 }
 
 function leaveTeam(message = 'Вы вышли из учебной комнаты.') {
@@ -163,27 +204,29 @@ async function pollTeam() {
     if (response.status === 401 || response.status === 403 || response.status === 404) {
       leaveTeam(response.body.error);
     } else if (response.status === 204) {
+      const reconnected = !session.connected;
       session.connected = true;
-      renderTeamStatus();
+      if (reconnected) updateTeamView();
+      else renderTeamStatus();
     } else if (response.status === 200) {
       applyTeamSnapshot(session, response.body);
     } else throw new Error('Сервер временно недоступен.');
   } catch {
-    if (teamSession === session) {
-      session.connected = false;
-      renderTeamStatus();
-    }
+    if (teamSession === session) disconnectTeam(session);
   } finally {
     session.loading = false;
-    if (teamSession === session) scheduleTeamPoll();
+    if (teamSession === session) {
+      scheduleTeamPoll();
+      void flushTeamJournal(session);
+    }
   }
 }
 
-async function sendTeamOperation(operation) {
+async function sendTeamOperation(operation, { quiet = false, onSuccess } = {}) {
   const session = teamSession;
   if (!session || !teamCanWrite()) {
-    teamMessage('Подождите восстановления связи или окончания отправки.');
-    return;
+    if (!quiet) teamMessage('Подождите восстановления связи или окончания отправки.');
+    return null;
   }
   session.sending = true;
   renderTeamStatus();
@@ -193,16 +236,18 @@ async function sendTeamOperation(operation) {
     session.sending = false;
     if (response.status === 401 || response.status === 403 || response.status === 404) return leaveTeam(response.body.error);
     if (response.status === 200 || response.status === 409) {
+      if (response.status === 200) onSuccess?.();
       applyTeamSnapshot(session, response.body, true);
       if (response.status === 200 && operation.kind === 'ofp' && byId('document-dialog').open) renderDocument('ofp');
-      teamMessage(response.body.error || 'Изменение опубликовано для участников комнаты.');
-      return;
+      if (!quiet) teamMessage(response.body.error || 'Изменение опубликовано для участников комнаты.');
+      return response;
     }
     throw new Error(response.body?.error || 'Сервер временно недоступен.');
   } catch {
     if (teamSession !== session) return;
-    session.connected = false;
-    teamMessage('Сервер не подтвердил запись. Статус обновится после восстановления связи.');
+    disconnectTeam(session);
+    if (!quiet) teamMessage('Сервер не подтвердил запись. Статус обновится после восстановления связи.');
+    return null;
   } finally {
     session.sending = false;
     if (teamSession === session) {
@@ -212,7 +257,7 @@ async function sendTeamOperation(operation) {
   }
 }
 
-async function connectTeam(invitation) {
+async function connectTeam(invitation, restore = false) {
   if (!teamApi || teamConnecting || teamSession) return;
   teamConnecting = true;
   teamMessage(invitation ? 'Проверяем приглашение…' : 'Создаём комнату…');
@@ -224,7 +269,17 @@ async function connectTeam(invitation) {
     enterTeam(invitation ?? { id, token: invites.ground, invites }, response.body);
     teamMessage('Подключено к учебному рейсу.');
   } catch (error) {
-    teamMessage(error.message.startsWith('Failed to fetch') ? 'Сервер недоступен.' : error.message);
+    if (restore && invitation.role && crewDatabase && (error instanceof TypeError || error.name === 'AbortError')) {
+      try {
+        const cached = await crewRead('state', teamRecordScope(invitation) + 'snapshot');
+        if (cached?.expires > Date.now()) {
+          enterTeam(invitation, cached, false);
+          teamMessage('Открыта сохранённая копия общего рейса.');
+          return;
+        }
+      } catch { /* The local cache is optional. */ }
+    }
+    teamMessage(error instanceof TypeError ? 'Сервер недоступен.' : error.message);
   } finally { teamConnecting = false; }
 }
 
@@ -239,9 +294,14 @@ function restoreTeamSession() {
   }
   try {
     const previous = JSON.parse(sessionStorage.getItem(teamStorageKey));
-    if (previous?.id && previous?.token) void connectTeam(previous);
+    if (previous?.id && previous?.token) void connectTeam(previous, true);
   } catch { /* A fresh invitation can always be used. */ }
 }
+
+document.addEventListener('input', event => {
+  const form = event.target.form;
+  if (form?.hasAttribute('data-team-draft')) form.dataset.unsaved = '';
+});
 
 document.addEventListener('submit', event => {
   if (event.target.id !== 'team-join') return;
@@ -274,3 +334,5 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 window.addEventListener('online', () => { if (teamSession) void pollTeam(); });
+
+window.addEventListener('offline', () => { if (teamSession) disconnectTeam(teamSession); });

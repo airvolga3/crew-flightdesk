@@ -73,7 +73,68 @@ try {
   const final = (await read('firstOfficer')).body.flight;
   assert.deepEqual(final.decisions[0].confirmations.map(item => item.revision), [1, 2]);
   assert.equal(final.decisions[1].confirmations.length, 0);
-  console.log('PASS: independent HTTP clients, role access, private rooms, concurrent checklist writes, PF/PM on both legs, and revised OFP confirmation');
+  const journal = {
+    kind: 'journal', leg: 0, id: 'demo-journal-entry-001',
+    values: { kind: 'waypoint', at: '2027-01-18T10:12', note: 'Учебная запись штурмана' },
+  };
+  assert.equal((await send('ground', journal)).status, 409);
+  assert.equal((await send('navigator', journal)).status, 200);
+  assert.equal((await send('navigator', journal)).status, 200);
+  assert.equal((await send('firstOfficer', journal)).status, 409);
+  assert.equal((await send('navigator', { ...journal, values: { ...journal.values, note: 'Другая запись' } })).status, 409);
+  let trip = (await read('ground')).body.flight.journeys[0];
+  assert.equal(trip.entries.length, 1);
+  assert.equal(trip.entries[0].actor, 'navigator');
+  assert.equal(trip.entries[0].note, journal.values.note);
+  assert.equal((await read('captain')).body.flight.journeys[1].entries.length, 0);
+
+  const actual = {
+    kind: 'journey-actual', leg: 0, previous: trip.revision, values: {
+      offblock: '2027-01-18T08:40', takeoff: '2027-01-18T08:45',
+      landing: '2027-01-18T12:06', onblock: '2027-01-18T12:13',
+      offblockFuel: 38500, takeoffFuel: 38000, landingFuel: 11500, onblockFuel: 11400, cargo: 21500,
+    },
+  };
+  const close = previous => ({ kind: 'journey-close', leg: 0, previous });
+  assert.equal((await send('captain', close(trip.revision))).status, 409);
+  assert.equal((await send('navigator', actual)).status, 409);
+  assert.equal((await send('firstOfficer', actual)).status, 200);
+  assert.equal((await send('captain', { ...actual, values: { ...actual.values, cargo: 21501 } })).status, 409);
+  trip = (await read('ground')).body.flight.journeys[0];
+  assert.equal(trip.basis.ofp, 2);
+  assert.equal(trip.basis.version, 3);
+  assert.equal(trip.actual.cargo, 21500);
+  assert.equal((await send('firstOfficer', close(trip.revision))).status, 409);
+  assert.equal((await send('ground', { kind: 'journey-receive', leg: 0, revision: trip.revision })).status, 409);
+  assert.equal((await send('captain', { kind: 'journey-debrief', leg: 0, previous: trip.revision, text: 'Учебный обход погоды' })).status, 200);
+  trip = (await read('ground')).body.flight.journeys[0];
+  assert.equal((await send('captain', close(trip.revision))).status, 200);
+  assert.equal((await send('navigator', journal)).status, 200);
+  assert.equal((await send('navigator', { ...journal, id: 'demo-journal-entry-002' })).status, 409);
+  assert.equal((await send('firstOfficer', { ...actual, previous: trip.revision })).status, 409);
+  const receive = { kind: 'journey-receive', leg: 0, revision: trip.revision };
+  assert.equal((await send('captain', receive)).status, 409);
+  assert.equal((await send('ground', { ...receive, revision: trip.revision - 1 })).status, 409);
+  assert.equal((await send('ground', receive)).status, 200);
+  const received = (await read('captain')).body.flight.journeys[0];
+  assert.equal(received.closed.actor, 'captain');
+  assert.equal(received.receipt.actor, 'ground');
+  assert.equal(received.receipt.revision, received.closed.revision);
+  assert.equal(received.debrief, 'Учебный обход погоды');
+  assert.equal((await send('firstOfficer', { ...actual, leg: 1, previous: 0 })).status, 200);
+  assert.equal((await send('captain', { ...close(1), leg: 1 })).status, 409);
+  const afterReceipt = (await read('ground')).body;
+  assert.equal((await send('ground', { kind: 'briefing', leg: 0, action: 'replace-aircraft', package: 3 })).status, 200);
+  const afterChange = (await read('ground')).body;
+  assert.equal(afterChange.seq, afterReceipt.seq + 1);
+  assert.deepEqual(afterChange.flight.journeys[0], afterReceipt.flight.journeys[0]);
+  for (const type of ['an124', 'b737', 'b747']) {
+    const other = await fetchRoom('/v1/rooms', null, { type });
+    assert.equal(other.status, 201);
+    assert.equal(other.body.flight.journeys.length, 2);
+    assert.equal(other.body.flight.journeys.every(item => !item.closed && item.entries.length === 0), true);
+  }
+  console.log('PASS: independent HTTP clients, role access, private rooms, concurrent checklist writes, PF/PM on both legs, revised OFP confirmation, shared journal and acknowledged handover');
 } finally {
   server.close();
 }

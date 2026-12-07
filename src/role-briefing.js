@@ -11,7 +11,7 @@ function navigatorBriefing(model) {
     return summary + '<p class="hint">Для сверки точек и времени нужен актуальный выпущенный OFP.</p>';
   }
   const route = routes[view.leg];
-  const recorded = new Map(journeys[pack.type][view.leg].entries
+  const recorded = new Map(journeyFor(pack.type, view.leg).entries
     .filter(entry => entry.kind === 'waypoint' && entry.point).map(entry => [entry.point, entry]));
   const rows = navLog(pack.type, view.leg).map((row, index) => {
     const actual = recorded.get(route.fixes[index]);
@@ -47,7 +47,7 @@ function roleBriefing(model) {
     title = 'Рабочие данные бортрадиста';
     note = 'Позывной из учебного FPL, план связи по плечу и полученные сообщения с отметкой UTC.';
     links = ['fpl', 'notam'];
-    const entries = journeys[pack.type][view.leg].entries.filter(entry => entry.kind === 'radio');
+    const entries = journeyFor(pack.type, view.leg).entries.filter(entry => entry.kind === 'radio');
     extra = communicationPlan(pack, view.leg) + (entries.length ?
       table(['UTC', 'Участник', 'Сообщение'], [...entries].sort((a,b) => a.at.localeCompare(b.at)).map(entry =>
         [shortUTC(entry.at), escapeText(entry.author), escapeText(entry.note)]), 'Сообщения этого плеча') :

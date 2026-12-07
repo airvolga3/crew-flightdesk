@@ -28,6 +28,14 @@ function crewRead(store, key) {
   });
 }
 
+function crewReadAll(store, range) {
+  return new Promise((resolve, reject) => {
+    const request = crewDatabase.transaction(store, 'readonly').objectStore(store).getAll(range);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
 function showStorage() {
   const status = document.getElementById('storage-status');
   if (status) {

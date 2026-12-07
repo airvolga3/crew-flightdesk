@@ -13,13 +13,18 @@ async function tokenDigest(value) {
 }
 
 function createSharedFlight(type) {
-  return { type, briefing: createState(type), decisions: legs.map(newBriefingDecision), checks: legs.map(() => ({})) };
+  return { type, briefing: createState(type), decisions: legs.map(newBriefingDecision), checks: legs.map(() => ({})),
+    journeys: legs.map(newSharedJourney) };
 }
 
 function applySharedOperation(room, role, op, at) {
   const { type, briefing, decisions, checks } = room;
   const { leg } = op;
   if (!Number.isInteger(leg) || !legs[leg] || (role !== 'ground' && !briefing.devices[role])) return false;
+  if (journeyOperations.has(op.kind)) {
+    try { return applyJourneyOperation(room, role, op, at); }
+    catch (error) { return { error: error.message }; }
+  }
   const model = briefingModel(briefing, role, leg);
   if (op.kind === 'assignment') {
     return op.previous === (decisions[leg].assignment?.revision ?? 0) &&
@@ -39,8 +44,14 @@ function applySharedOperation(room, role, op, at) {
   return false;
 }
 
+function readRoomState(row) {
+  const flight = JSON.parse(row.state);
+  flight.journeys ??= legs.map(newSharedJourney);
+  return flight;
+}
+
 function publicState(row, role) {
-  return { role, seq: row.seq, expires: row.expires, flight: JSON.parse(row.state) };
+  return { role, seq: row.seq, expires: row.expires, flight: readRoomState(row) };
 }
 
 async function parseBody(request) {
@@ -53,7 +64,7 @@ async function parseBody(request) {
     const { value, done } = await reader.read();
     if (done) break;
     length += value.byteLength;
-    if (length > 4096) {
+    if (length > 8192) {
       await reader.cancel();
       throw new Error('Request too large');
     }
@@ -124,9 +135,11 @@ function createSyncService(store) {
 
     let row = first;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const room = JSON.parse(row.state);
-      if (!applySharedOperation(room, role, operation, new Date().toISOString())) {
-        return json({ error: 'Отметка не внесена. Проверьте назначение, права роли и актуальную версию пакета.',
+      const room = readRoomState(row);
+      const applied = applySharedOperation(room, role, operation, new Date().toISOString());
+      if (applied === 'unchanged') return json(publicState(row, role));
+      if (applied !== true) {
+        return json({ error: applied?.error || 'Отметка не внесена. Проверьте права роли и актуальную версию данных.',
           ...publicState(row, role) }, 409);
       }
       const updated = { ...row, state: JSON.stringify(room), seq: row.seq + 1 };
@@ -134,6 +147,6 @@ function createSyncService(store) {
       row = await store.get(id);
       if (!row || row.expires <= Date.now()) return json({ error: 'Комната закрылась.' }, 403);
     }
-    return json({ error: 'Данные обновились одновременно. Повторите действие.', ...publicState(row, role) }, 409);
+    return json({ error: 'Данные обновились одновременно. Повторите действие.', retryable: true, ...publicState(row, role) }, 409);
   };
 }

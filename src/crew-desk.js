@@ -19,23 +19,39 @@ const choose = (name,label,options, empty = '', selected = '') => '<label>' + la
 const submit = label => '<button class="action primary" type="submit">' + label + '</button>';
 const formMessage = '<p class="form-message" role="status" hidden></p>';
 
+const emptyTeamJourney = { ...newJourney(), revision: 0 };
+
+function journeyFor(type, leg) {
+  return sharedFlight?.type === type ? sharedFlight.journeys?.[leg] ?? emptyTeamJourney : journeys[type][leg];
+}
+
 function journeyContext(model, index = view.leg) {
-  const trip = journeys[view.type][index];
+  const trip = journeyFor(view.type, index);
   const pack = index === view.leg ? model.pack : model.dispatch ? current(activeBriefing(),index) : cached(activeBriefing(),{ role:view.role, leg:index });
   const active = makeBasis(pack,index);
   const knownOld = !model.dispatch && model.device.online && pack.number !== current(activeBriefing(),index).number;
-  const comparable = Boolean(trip.basis || (!knownOld && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued')));
+  const comparable = Boolean(trip.basis || (!teamSession && !knownOld && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued')));
   return { trip, pack, active, basis: trip.basis || active, comparable };
 }
 const reportBasis = context => context.comparable ? context.basis : null;
 
 function canWrite(model) { return !model.dispatch && storageReady; }
+function canEditTeamFact(trip) { return pilotRoles.includes(view.role) && !trip.closed; }
+const revisionInput = trip => teamSession ? ' data-team-draft data-revision="' + trip.revision + '"' : '';
+const closeDraft = '<button type="button" class="action" data-journey-action="refresh-data" hidden>Отбросить черновик и открыть общие данные</button>';
+
+function teamFactSubmit(label) {
+  return teamSession && !teamCanWrite() ?
+    '<button class="action primary" type="submit" disabled>' + label + '</button>' : submit(label);
+}
 function planUsable(model, pack) {
   return !model.old && pack.docs.some(doc => doc.id === 'ofp' && doc.status === 'issued');
 }
 
 function preparationPane(model, index) {
-  const { trip, pack, basis } = journeyContext(model,index);
+  const { pack } = journeyContext(model,index);
+  const trip = journeys[view.type][index];
+  const basis = trip.basis || makeBasis(pack,index);
   const target = fuelRequest(basis,trip.request);
   const leg = legs[index];
   const initialDraftAllowed = trip.basis || planUsable(model,pack);
@@ -78,34 +94,37 @@ function journalTable(trip) {
 function airbornePane(model,index) {
   const { trip, pack, basis } = journeyContext(model,index);
   const editable = canWrite(model);
+  const mayJournal = editable && (!teamSession || (!trip.closed && teamSession.journalReady));
+  const mayEditActual = editable && (!teamSession || canEditTeamFact(trip));
   const planned = navLog(basis.type,index);
   const fixOptions = Object.fromEntries(planned.map(row => {
     const key = routes[index].fixes.find(key => points[key] === row.point);
     return [key,row.point.id + ' ' + row.point.name];
   }));
   const present = actualTimes.some(([key]) => trip.actual[key]) || actualNumbers.some(([key]) => trip.actual[key] != null);
-  const manual = editable ? '<form data-form="journal" class="ops-form"><div class="input-grid">' +
+  const manual = mayJournal ? '<form data-form="journal"' + (teamSession ? ' data-team-draft' : '') + ' class="ops-form"><div class="input-grid">' +
     choose('kind','Тип записи',journalKinds,'', view.role === 'radio' ? 'radio' : view.role === 'navigator' ? 'waypoint' : '') + utcInput('at','Дата и время UTC','',true) +
     choose('point','Точка маршрута',fixOptions,'Без привязки к точке') + kgInput('fuel','Измеренный остаток, кг','') +
     '</div>' + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) + submit('Добавить запись') + formMessage + '</form>' : '';
-  const actual = editable ? '<form data-form="actual" class="ops-form"><div class="input-grid">' +
+  const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' class="ops-form"><div class="input-grid">' +
     actualTimes.map(([key,label]) => utcInput(key,label + ' UTC',trip.actual[key])).join('') +
     actualNumbers.map(([key,label]) => kgInput(key,label,trip.actual[key])).join('') + '</div>' +
-    submit('Сохранить фактические данные') + formMessage + '</form>' :
+    teamFactSubmit('Сохранить фактические данные') + (teamSession ? closeDraft : '') + formMessage + '</form>' :
     fields([...actualTimes.map(([key,label]) => [label + ' UTC',shortUTC(trip.actual[key])]),
       ...actualNumbers.map(([key,label]) => [label,trip.actual[key] == null ? '—' : kg(trip.actual[key])])], 'Фактическое выполнение');
-  const demonstration = canWrite(model) && !present && !trip.basis && !trip.entries.length && planUsable(model,pack) ?
+  const demonstration = mayEditActual && !present && planUsable(model,pack) && (teamSession || (!trip.basis && !trip.entries.length)) ?
     '<div class="inline-actions"><button class="action" data-journey-action="sample">Заполнить учебный факт</button></div>' : '';
   const plannerShortcut = '<div class="inline-actions"><button type="button" class="action" data-tab="planner">Сравнить маршруты</button></div>';
   return plannerShortcut + demonstration + '<section class="ops-section"><h3>Запись экипажа</h3>' +
     (editable ? '<p class="hint">Время UTC. Для контроля топлива можно выбрать точку и внести измеренный остаток.</p>' : '') +
-    manual + journalTable(trip) + '</section><section class="ops-section"><h3>Фактическое выполнение</h3>' +
-    (editable ? '<p class="hint">Сохраняйте по мере поступления данных. При переходе через полночь укажите следующую дату.</p>' : '') +
+    (teamSession && !trip.closed && editable ? '<p class="hint">При потере связи добавленные записи остаются в очереди на этом устройстве.</p>' : '') +
+    manual + journalTable(trip) + (teamSession ? pendingJournalSection(index) : '') + '</section><section class="ops-section"><h3>Фактическое выполнение</h3>' +
+    (mayEditActual ? '<p class="hint">При переходе через полночь укажите следующую дату.' + (teamSession ? ' Для сохранения факта нужна связь.' : '') + '</p>' : '') +
     actual + '</section>';
 }
 
 function archivePane(model,index) {
-  const { trip } = journeyContext(model,index);
+  const trip = journeys[view.type][index];
   const accept = 'accept=".pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.tif,.tiff"';
   const list = trip.attachments.length ? '<ul class="file-list">' + trip.attachments.map(item =>
     '<li><div><strong>' + escapeText(item.name) + '</strong><small>' + archiveKinds[item.category] + ' · ' +
@@ -119,7 +138,7 @@ function archivePane(model,index) {
     textarea('note','Примечание к вложению','',500) + '<p class="hint">PDF и фото до 30 МБ на файл. Оригиналы привязаны к выбранному плечу.</p>' +
     submit('Прикрепить к плечу') + formMessage + '</form>' : '';
   return '<div class="inline-actions"><button class="action" data-journey-action="briefing-docs">Открыть выпущенные документы</button></div>' +
-    '<section class="ops-section"><h3>Оригиналы и сканы</h3>' + upload + list + '</section>';
+    '<section class="ops-section"><h3>Оригиналы и сканы</h3>' + (teamSession ? textBlock('Файлы хранятся на этом устройстве.') : '') + upload + list + '</section>';
 }
 
 function showValue(value, unit, missing = '—') {
@@ -135,21 +154,42 @@ function metricTable(metrics, title) {
   ]),title);
 }
 
+function deliverySection(trip, leg) {
+  if (!teamSession) return '';
+  const pending = pendingTeamJournal(leg).some(item => !item.error);
+  const status = trip.receipt ? 'ЦУП подтвердил получение · ' + shortUTC(trip.receipt.at) + ' UTC' :
+    trip.closed ? 'КВС передал · ' + shortUTC(trip.closed.at) + ' UTC · ожидается отметка ЦУП' : 'Плечо готовится к передаче';
+  const withAction = (action, label, disabled) => '<div class="inline-actions"><button type="button" class="action primary" data-journey-action="' +
+    action + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button></div>';
+  let control = '';
+  if (view.role === 'captain' && !trip.closed) {
+    control = '<p class="hint">Для передачи нужны подтверждённый OFP, четыре времени движения и топливо на взлёте и посадке. Передача фиксирует итог этого плеча.</p>' +
+      (pending ? '<p class="hint">Подождите отправки записей с этого устройства.</p>' : '') +
+      withAction('deliver', 'Передать плечо в ЦУП', pending || !teamSession.journalReady || !teamCanWrite());
+  } else if (view.role === 'ground' && trip.closed && !trip.receipt) {
+    control = withAction('receive', 'Подтвердить получение в ЦУП', !teamCanWrite());
+  }
+  return '<section class="briefing-decision" aria-label="Передача плеча"><h3>Передача плеча</h3><p>' + status + '</p>' + control + '</section>';
+}
+
 function reviewPane(model,index) {
   const context = journeyContext(model,index);
   const { trip, active, basis, comparable } = context;
-  const all = journeys[view.type];
+  const all = legs.map((_, leg) => journeyFor(view.type, leg));
   const contexts = all.map((_,legIndex) => journeyContext(model,legIndex));
-  const remarks = comparable ? reviewAttention(trip,basis,active) : ['Для сравнения по этому плечу ожидается выпущенный OFP.'];
+  const remarks = comparable ? reviewAttention(trip,basis,active) : [teamSession ?
+    'Основа сравнения фиксируется по OFP, подтверждённому КВС.' : 'Для сравнения по этому плечу ожидается выпущенный OFP.'];
   const review = remarks.length ? '<ul class="review-list">' + remarks.map(item => '<li>' + item + '</li>').join('') + '</ul>' :
     '<p class="hint">По введённым показателям нет выделенных отклонений.</p>';
-  return '<div class="inline-actions"><button class="action" data-journey-action="report">Скачать итоговый отчёт</button></div>' +
+  return deliverySection(trip,index) + '<div class="inline-actions"><button class="action" data-journey-action="report">Скачать итоговый отчёт</button></div>' +
     metricTable(flightAggregate(all,contexts.map(reportBasis)),'Весь рейс · сумма двух плеч') +
     '<p class="hint">Факт за весь рейс появляется после заполнения обоих плеч.</p>' +
-    metricTable(reviewMetrics(trip,reportBasis(context) ?? {}),'Плечо ' + (index + 1) + ' · пакет v' + basis.version + ' · ' + basis.aircraft) +
+    metricTable(reviewMetrics(trip,reportBasis(context) ?? {}),'Плечо ' + (index + 1) +
+      (comparable ? ' · пакет v' + basis.version + ' · OFP ред. ' + basis.ofp + ' · ' + basis.aircraft : ' · фактические данные')) +
     '<section class="ops-section"><h3>На что обратить внимание</h3>' + review +
-    (canWrite(model) ? '<form class="ops-form" data-form="debrief">' + textarea('debrief','Итоговый комментарий экипажа',trip.debrief) +
-      submit('Сохранить комментарий') + formMessage + '</form>' : (trip.debrief ? textBlock(escapeText(trip.debrief)) : '')) + '</section>';
+    (canWrite(model) && (!teamSession || canEditTeamFact(trip)) ? '<form class="ops-form" data-form="debrief"' + revisionInput(trip) + '>' +
+      textarea('debrief','Итоговый комментарий экипажа',trip.debrief) + teamFactSubmit('Сохранить комментарий') +
+      (teamSession ? closeDraft : '') + formMessage + '</form>' : (trip.debrief ? textBlock(escapeText(trip.debrief)) : '')) + '</section>';
 }
 
 const panes = { schedule: dutyPane, preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
@@ -168,11 +208,14 @@ function renderJourney(model) {
 
 function journeySidebar(model) {
   const { trip, basis } = journeyContext(model);
+  const plan = teamSession && !trip.basis ? 'Ожидается фиксация' : basis.aircraft + ' · пакет v' + basis.version;
+  const files = journeys[view.type][view.leg].attachments.length;
   return '<section class="side-panel flight-summary"><h2>' + memberLabel(view.type,view.role) + '</h2><p class="hint">' +
     fleet[view.type].type + ' · плечо ' + (view.leg + 1) + '</p><dl class="side-data"><div><dt>План для сравнения</dt><dd>' +
-    basis.aircraft + ' · пакет v' + basis.version + '</dd></div><div><dt>Записей экипажа</dt><dd>' + trip.entries.length +
-    '</dd></div><div><dt>Вложений</dt><dd>' + trip.attachments.length + '</dd></div></dl><p class="hint">' +
-    (model.dispatch ? 'ЦУП просматривает данные демонстрации.' : 'Записи экипажа сохраняются на этом устройстве при доступном хранилище.') +
+    plan + '</dd></div><div><dt>Записей экипажа</dt><dd>' + trip.entries.length +
+    '</dd></div><div><dt>' + (teamSession ? 'Локальных вложений' : 'Вложений') + '</dt><dd>' + files + '</dd></div></dl><p class="hint">' +
+    (teamSession ? 'Общий бортжурнал и фактические данные этого плеча.' : model.dispatch ? 'ЦУП просматривает данные демонстрации.' :
+      'Записи экипажа сохраняются на этом устройстве при доступном хранилище.') +
     '</p></section>';
 }
 
@@ -206,14 +249,23 @@ document.addEventListener('submit',async event => {
   event.preventDefault();
   const model = details();
   if (writing || !canWrite(model)) return;
-  const { trip, pack, basis } = journeyContext(model);
+  const { trip: shownTrip, pack } = journeyContext(model);
   const index = view.leg;
+  const shared = teamSession && ['journal', 'actual', 'debrief'].includes(kind);
+  const trip = shared ? shownTrip : journeys[view.type][index];
+  const basis = trip.basis || makeBasis(pack,index);
   const author = stampAuthor();
   const enteredAt = localStamp();
   const values = Object.fromEntries(new FormData(form));
   let files = [];
   let applied = false;
   try {
+    if (shared) {
+      writing = true;
+      form.querySelector('button[type=submit]').disabled = true;
+      await saveSharedJourneyForm(form, kind, index, values, trip);
+      return;
+    }
     if (kind === 'fuel-request') {
       if (!trip.basis && !planUsable(model,pack)) throw new Error('Для заявки нужен выпущенный OFP.');
       const request = {
@@ -281,7 +333,7 @@ function downloadBlob(blob, filename) {
 }
 
 function reportHtml(model) {
-  const all = journeys[view.type];
+  const all = legs.map((_, leg) => journeyFor(view.type, leg));
   const contexts = all.map((_,i) => journeyContext(model,i));
   const spec = fleet[view.type];
   const reportTitle = 'Итоговый отчёт ' + flightLabel(view.flightId);
@@ -294,8 +346,11 @@ function reportHtml(model) {
       shortUTC(change.at) + ' UTC',escapeText(change.author),field.label,
       escapeText(field.prior ?? '—'),escapeText(field.next ?? '—'),
     ]));
+    const delivery = trip.closed ? '<p>Передано КВС · ' + shortUTC(trip.closed.at) + ' UTC' +
+      (trip.receipt ? ' · принято ЦУП ' + shortUTC(trip.receipt.at) + ' UTC' : ' · ожидается получение ЦУП') + '</p>' :
+      teamSession ? '<p>Черновик общего плеча.</p>' : '';
     return '<section><h2>Плечо ' + (i + 1) + ' · ' + legs[i].origin + ' → ' + legs[i].destination + '</h2><p>Борт ' + basis.aircraft +
-      ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp + '</p>' + metrics +
+      (comparable ? ' · основа сравнения пакет v' + basis.version + ', OFP ред. ' + basis.ofp : '') + '</p>' + delivery + metrics +
       '<h3>На что обратить внимание</h3>' + (remarks.length ? '<ul>' + remarks.map(note => '<li>' + note + '</li>').join('') + '</ul>' : '<p>По выбранной основе сравнения замечания не сформированы.</p>') +
       '<h3>Журнал экипажа</h3>' + journalTable(trip) +
       (edits.length ? table(['Дата и время','Участник','Поле','Предыдущее','Новое'],edits,'Изменения фактических данных') : '') +
@@ -308,13 +363,13 @@ function reportHtml(model) {
     'caption{text-align:left;font-weight:bold}th{background:#e3f0e9}section{margin:26px 0}.hint{color:#4c6270}.timeline li{padding:5px 0}' +
     '@media print{button{display:none}section{break-before:page}tr{break-inside:avoid}}</style><body>' +
     '<button onclick="window.print()">Печать / сохранить в PDF</button><h1>' + reportTitle + '</h1><p>' +
-    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + dutyReport(dutySchedule(view.type)) + sections + '</body></html>';
+    spec.type + ' · ' + demoDay + ' · учебные данные · все времена UTC</p>' + aggregate + (teamSession ? '' : dutyReport(dutySchedule(view.type))) + sections + '</body></html>';
 }
 
 let attachmentUrl = null;
 const fileDialog = () => document.getElementById('attachment-dialog');
 async function openAttachment(id) {
-  const trip = journeyContext(details()).trip;
+  const trip = journeys[view.type][view.leg];
   const item = trip.attachments.find(item => item.id === id);
   if (!item) return;
   byId('attachment-name').textContent = item.name;
@@ -365,10 +420,34 @@ document.addEventListener('click',async event => {
   if (journeyAction === 'report') {
     downloadBlob(new Blob([reportHtml(details())],{type:'text/html;charset=utf-8'}),view.flightId + '-итоговый-отчёт.html');
   }
+  if (teamSession && journeyAction === 'refresh-data') {
+    delete target.form.dataset.unsaved;
+    updateTeamView();
+    return;
+  }
+  if (teamSession && (journeyAction === 'deliver' || journeyAction === 'receive')) {
+    const trip = journeyContext(details()).trip;
+    if (journeyAction === 'deliver' && (writing || pendingTeamJournal(view.leg).some(item => !item.error))) return;
+    const operation = journeyAction === 'deliver' ? { kind: 'journey-close', previous: trip.revision } :
+      { kind: 'journey-receive', revision: trip.closed?.revision };
+    target.disabled = true;
+    try { await sendTeamOperation({ ...operation, leg: view.leg }); }
+    finally { if (target.isConnected) target.disabled = !teamCanWrite(); }
+    return;
+  }
   if (journeyAction === 'sample' && canWrite(details()) && !writing) {
     const model = details();
     const { trip, pack, basis } = journeyContext(model);
-    if (trip.basis || trip.entries.length || !planUsable(model,pack)) return;
+    if (!planUsable(model,pack)) return;
+    if (teamSession) {
+      const form = document.querySelector('[data-form="actual"]');
+      if (!form) return;
+      for (const [field, value] of Object.entries(sampleFlight(basis,view.leg).actual)) form.elements[field].value = value;
+      form.dataset.unsaved = '';
+      form.scrollIntoView({ block: 'center' });
+      return;
+    }
+    if (trip.basis || trip.entries.length) return;
     const demo = sampleFlight(basis,view.leg);
     const author = stampAuthor();
     const enteredAt = localStamp();
