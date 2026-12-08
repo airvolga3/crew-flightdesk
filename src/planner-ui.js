@@ -123,8 +123,7 @@ function plannerMapLayers(theme) {
   const colors = plannerRouteColors[theme];
   const alternateKey = active.id === 'draft' ? draft.alternate : routes[view.leg].alternate;
   const alternate = { key: alternateKey, ...points[alternateKey] };
-  const bounds = [...variants.flatMap(item => item.route), { ...points.altB }, { ...points.altC }]
-    .filter(point => point.kind !== 'alternate' || point.id === points[routes[view.leg].alternate].id || point.id === alternate.id);
+  const bounds = [...variants.flatMap(item => item.route), points[routes[view.leg].alternate], alternate];
   const shown = variants.filter(item => item.id !== active.id && item.id !== 'draft');
   const lines = [...shown, active].map(item => ({ points: item.route, color: colors[item.id],
     width: item.id === active.id ? 3.2 : 1.7, dash: item.id === active.id || item.id === 'issued' ? [] : [5, 4], label: item.name }));

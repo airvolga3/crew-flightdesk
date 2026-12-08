@@ -59,7 +59,8 @@ const demoFlights = {
   },
 };
 const flightLabel = id => id.replace('DEMO', 'DEMO ');
-const flightForType = type => Object.values(demoFlights).find(flight => flight.type === type);
+let workspaceAssignment = null;
+const flightForType = type => workspaceAssignment?.type === type ? workspaceAssignment : Object.values(demoFlights).find(flight => flight.type === type);
 
 function members(type) { return [...fleet[type].flight, ...fleet[type].technical]; }
 function memberName(type, id) { return flightForType(type).crew[id]; }
@@ -75,8 +76,9 @@ function memberLabel(type, role) {
   const member = members(type).find(entry => entry.id === role);
   if (member) return assignedMemberLabel(type, member);
 }
-const demoDay = '18.01.2027';
-const points = {
+let demoISO = '2027-01-18';
+let demoDay = '18.01.2027';
+let points = {
   start: { id: 'Д-А', name: 'Северный', lat: 54.80, lon: 39.25, kind: 'airport' },
   bel: { id: 'Д-Т01', name: 'Белая', lat: 54.50, lon: 46.50 },
   vet: { id: 'Д-Т02', name: 'Ветер', lat: 53.55, lon: 54.60 },
@@ -89,7 +91,7 @@ const points = {
   altB: { id: 'Д-З1', name: 'Луговой', lat: 48.90, lon: 71.00, kind: 'alternate' },
   altC: { id: 'Д-З2', name: 'Озёрный', lat: 49.65, lon: 104.00, kind: 'alternate' },
 };
-const routes = [
+let routes = [
   { fixes: ['start','bel','vet','sed','stop'], alternate: 'altB', minutes: [0,42,93,151,202], takeoff: '08:44', level: 'FL310' },
   { fixes: ['stop','kurg','sol','val','end'], alternate: 'altC', minutes: [0,32,71,114,152], takeoff: '13:29', level: 'FL330' },
 ];
@@ -116,7 +118,7 @@ function timePlus(time, minutes) {
 }
 function fuelPlan(type, leg) {
   const spec = fleet[type];
-  const trip = spec.trip[leg];
+  const trip = workspaceAssignment?.type === type ? workspaceAssignment.legs[leg].fuel.trip : spec.trip[leg];
   const contingency = Math.round(trip * .05);
   const block = spec.taxi + trip + contingency + spec.alternate + spec.reserve;
   return { taxi: spec.taxi, trip, contingency, alternate: spec.alternate, reserve: spec.reserve, block, takeoff: block - spec.taxi };
@@ -136,7 +138,7 @@ function navLog(type, leg) {
     };
   });
 }
-const meteo = {
+let meteo = {
   start: { obs: '06:00', wind: '250° / 9 уз', visibility: '10 км и более', clouds: 'BKN 2 400 футов', temp: '-08 / -12 °C', qnh: 1018, metar: '180600Z 25009KT 9999 BKN024 M08/M12 Q1018', taf: '180500Z 1806/1818 25010KT 9999 BKN025', forecast: 'Ветер 250° 10 уз, видимость ≥10 км, BKN 2 500 футов.' },
   stop: { obs: '06:00', wind: '290° / 12 уз', visibility: '6 км', clouds: 'BKN 1 800 футов', temp: '-11 / -14 °C', qnh: 1014, metar: '180600Z 29012KT 6000 -SN BKN018 M11/M14 Q1014', taf: '180500Z 1806/1818 29012KT 8000 BKN020 TEMPO 1811/1814 3000 -SN BKN010', forecast: '11:00–14:00 UTC временами снег, видимость 3 км, BKN 1 000 футов.' },
   end: { obs: '06:00', wind: '310° / 8 уз', visibility: '10 км и более', clouds: 'SCT 3 000 футов', temp: '-09 / -16 °C', qnh: 1020, metar: '180600Z 31008KT 9999 SCT030 M09/M16 Q1020', taf: '180500Z 1806/1818 31008KT 9999 SCT030', forecast: 'Ветер 310° 8 уз, видимость ≥10 км, SCT 3 000 футов.' },

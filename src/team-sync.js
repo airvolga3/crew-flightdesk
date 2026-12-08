@@ -8,7 +8,7 @@ let teamTimer = null;
 let soloView = null;
 let teamConnecting = false;
 
-function teamCanWrite() { return !teamSession || (teamSession.connected && !teamSession.sending); }
+function teamCanWrite() { return !workspaceReadOnly && (!teamSession || (teamSession.connected && !teamSession.sending)); }
 
 function renderTeamStatus() {
   const panel = byId('station-connection') ?? byId('team-status');
@@ -314,7 +314,7 @@ async function connectTeam(invitation, restore = false) {
 }
 
 function restoreTeamSession() {
-  if (!teamApi) return;
+  if (!teamApi || workspaceAssignment) return;
   const fragment = location.hash.match(/^#team=(.+)$/);
   if (fragment) {
     history.replaceState(null, '', location.pathname + location.search);

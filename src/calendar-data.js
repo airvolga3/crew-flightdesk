@@ -126,8 +126,8 @@ function buildCalendarFlight(series, group, number, date, status, index, feature
     return leg;
   });
   const countryCount = new Set(legs.flatMap(leg => [leg.origin.country, leg.destination.country])).size;
-  const report = calendarOffset(firstOffblock, rehearsal ? -95 : type === 'an124' ? -120 : -85);
-  const end = calendarOffset(legs.at(-1).onblock, rehearsal ? 55 : 45);
+  const report = calendarOffset(firstOffblock, rehearsal ? -100 : type === 'an124' ? -120 : -85);
+  const end = calendarOffset(legs.at(-1).onblock, rehearsal ? 65 : 45);
   const crew = Object.fromEntries(fleet[type].flight.map(({ id }) => [id, assignment.crew[id]]));
   if (!featured && index % 2 === 0) {
     const [captain, firstOfficer] = calendarRelief[group];
@@ -158,18 +158,80 @@ const calendarFlights = calendarSeries.flatMap((series, group) => {
   ];
 }).sort((first, second) => first.date.localeCompare(second.date) || first.legs[0].offblock.localeCompare(second.legs[0].offblock) || first.id.localeCompare(second.id));
 
-function filterCalendar({ date, number, type, status, international, person } = {}) {
+function filterCalendar({ date, number, type, status, international, person } = {}, available = calendarFlights) {
   const query = (number ?? '').replace(/[^a-z0-9]/gi, '').toUpperCase();
-  return calendarFlights.filter(flight => (!date || flight.date === date) &&
+  return available.filter(flight => (!date || flight.date === date) &&
     (!query || flight.id.includes(query)) && (!type || flight.type === type) &&
     (!status || flight.status === status) && (!international || flight.international) &&
     (!person || Object.values(flight.crew).includes(person)));
 }
 
-function readCalendarPage(params, roomFlightId = null) {
-  if (params.get('screen') === 'calendar') return { screen: 'calendar' };
-  const flight = calendarFlights.find(item => item.id === params.get('flight'));
-  if (!flight) return { screen: 'workspace' };
-  const rehearsal = flight.id === 'DEMO747' && (!roomFlightId || roomFlightId === flight.id);
-  return { screen: rehearsal ? 'rehearsal' : 'flight', flight };
+function canOpenCalendarFlight(flight, actor) {
+  if (!actor) return true;
+  if (actor.room) return actor.room === flight.id;
+  return Boolean(actor.role && actor.name && flight.crew[actor.role] === actor.name);
+}
+
+const calendarWeatherTemplates = {
+  clear: [280, 8, '', '9999', 'SCT030', -4, -7, 1021, 'Хорошая видимость.'],
+  cloud: [250, 11, '', '9999', 'BKN022', -3, -6, 1015, 'Облачность с нижней границей 2200 футов.'],
+  snow: [310, 14, '', '4500 -SN', 'BKN015', -9, -12, 1017, 'Слабый снег. В сценарии обсудить противообледенительную обработку.'],
+  rain: [90, 9, '', '6500 -RA', 'BKN018', 20, 18, 1009, 'Слабый дождь.'],
+  wind: [50, 19, 'G29', '9999', 'SCT028', -1, -6, 1018, 'Порывы ветра в учебном прогнозе.'],
+};
+
+function calendarStationWeather(airport, reference) {
+  const [direction, speed, gust, visibility, clouds, temp, dew, qnh, forecast] = calendarWeatherTemplates[airport.weather];
+  const pad = (value, size) => String(value).padStart(size, '0');
+  const wxTemperature = value => (value < 0 ? 'M' : '') + pad(Math.abs(value), 2);
+  const observed = calendarOffset(reference, -40).slice(0, 13) + ':00:00.000Z';
+  const until = calendarOffset(observed, 540);
+  const validity = value => value.slice(8, 10) + value.slice(11, 13);
+  const base = pad(direction, 3) + pad(speed, 2) + gust + 'KT ' + visibility + ' ' + clouds;
+  return {
+    obs: calendarUtcTime(observed), wind: direction + '° / ' + speed + ' уз' + (gust ? ' · порывы до ' + gust.slice(1) : ''),
+    visibility: visibility.startsWith('9999') ? '10 км и более' : (Number(visibility.slice(0, 4)) / 1000).toLocaleString('ru-RU') + ' км',
+    clouds, temp: temp + ' / ' + dew + ' °C', qnh, forecast,
+    metar: validity(observed) + '00Z ' + base + ' ' + wxTemperature(temp) + '/' + wxTemperature(dew) + ' Q' + qnh,
+    taf: validity(observed) + '00Z ' + validity(observed) + '/' + validity(until) + ' ' + base,
+    validity: calendarUtcTime(observed) + '–' + calendarUtcTime(until) + ' UTC',
+  };
+}
+
+function buildCalendarWorkspace(flight) {
+  const template = flightForType(flight.type);
+  const data = {
+    assignment: {
+      id: flight.id, type: flight.type, original: flight.board,
+      spare: template.original === flight.board ? template.spare : template.original,
+      crew: { ...template.crew, ...flight.crew }, mission: flight.profile.mission, exercise: flight.profile.focus,
+      actual: flight.actual,
+    },
+    points: {}, routes: [], legs: [], meteo: {},
+  };
+  flight.legs.forEach((leg, index) => {
+    const travelled = leg.points.map((point, position) => position ? distance(leg.points[position - 1], point) : 0);
+    const total = travelled.reduce((sum, item) => sum + item, 0);
+    let elapsed = 0;
+    for (const point of [...leg.points, leg.alternate]) data.points[point.key] = point;
+    data.routes.push({
+      fixes: leg.points.map(point => point.key), alternate: leg.alternate.key,
+      minutes: travelled.map(segment => { elapsed += segment; return Math.round(leg.minutes * elapsed / total); }),
+      takeoff: calendarUtcTime(leg.takeoff), level: leg.level,
+    });
+    data.legs.push({
+      ...leg, origin: leg.origin.name, destination: leg.destination.name,
+      from: leg.origin.id, to: leg.destination.id,
+      depart: calendarUtcTime(leg.offblock), arrive: calendarUtcTime(leg.onblock),
+      release: calendarUtcTime(calendarOffset(flight.report, -30 + index * 4)),
+      purpose: index < flight.legs.length - 1 ? 'Техническая посадка' : 'Передача груза принимающей станции',
+    });
+    data.meteo[index] = {
+      [leg.origin.key]: calendarStationWeather(leg.origin, leg.takeoff),
+      [leg.destination.key]: calendarStationWeather(leg.destination, leg.landing),
+      [leg.alternate.key]: calendarStationWeather(leg.alternate, leg.landing),
+    };
+  });
+  data.assignment.legs = data.legs;
+  return data;
 }

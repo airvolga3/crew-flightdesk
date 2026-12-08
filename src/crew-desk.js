@@ -38,7 +38,7 @@ function journeyContext(model, index = view.leg) {
 }
 const reportBasis = context => context.comparable ? context.basis : null;
 
-function canWrite(model) { return !model.dispatch && storageReady; }
+function canWrite(model) { return !workspaceReadOnly && !model.dispatch && storageReady; }
 function canEditTeamFact(trip) { return pilotRoles.includes(view.role) && !trip.closed; }
 const revisionInput = trip => teamSession ? ' data-team-draft data-revision="' + trip.revision + '"' : '';
 const closeDraft = '<button type="button" class="action" data-journey-action="refresh-data" hidden>Отбросить черновик и открыть общие данные</button>';
@@ -204,8 +204,8 @@ function reviewPane(model,index) {
   const review = remarks.length ? '<ul class="review-list">' + remarks.map(item => '<li>' + item + '</li>').join('') + '</ul>' :
     '<p class="hint">По введённым показателям нет выделенных отклонений.</p>';
   return deliverySection(trip,index) + '<div class="inline-actions"><button class="action" data-journey-action="report">Скачать итоговый отчёт</button></div>' +
-    metricTable(flightAggregate(all,contexts.map(reportBasis)),'Весь рейс · сумма двух плеч') +
-    '<p class="hint">Факт за весь рейс появляется после заполнения обоих плеч.</p>' +
+    metricTable(flightAggregate(all,contexts.map(reportBasis)),'Весь рейс') +
+    '<p class="hint">Факт за весь рейс появляется после заполнения всех плеч.</p>' +
     metricTable(reviewMetrics(trip,reportBasis(context) ?? {}),'Плечо ' + (index + 1) +
       (comparable ? ' · пакет v' + basis.version + ' · OFP ред. ' + basis.ofp + ' · ' + basis.aircraft : ' · фактические данные')) +
     '<section class="ops-section"><h3>На что обратить внимание</h3>' + review +
@@ -221,7 +221,7 @@ function renderJourney(model) {
   const changed = trip.basis && (basis.version !== pack.number || basis.aircraft !== pack.aircraft);
   const comparisonNotice = changed ? notice('Факт связан с исходным пакетом',
     'Версия v' + basis.version + ' · ' + basis.aircraft + '. На устройстве пакет v' + pack.number + ' · ' + pack.aircraft + '.','info') : '';
-  const context = view.phase === 'schedule' ? flightLabel(view.flightId) + ' · оба плеча' :
+  const context = view.phase === 'schedule' ? flightLabel(view.flightId) + ' · рабочая смена' :
     'Плечо ' + (view.leg + 1) + ' · ' + legs[view.leg].origin + ' → ' + legs[view.leg].destination;
   byId('content').innerHTML = '<div class="content-heading"><div><h2>' + phases[view.phase] + '</h2><p class="hint">' +
     context + '</p></div></div>' +
@@ -373,7 +373,7 @@ function reportHtml(model) {
   const contexts = all.map((_,i) => journeyContext(model,i));
   const spec = fleet[view.type];
   const reportTitle = 'Итоговый отчёт ' + flightLabel(view.flightId);
-  const aggregate = metricTable(flightAggregate(all,contexts.map(ctx => reportBasis(ctx))),'Весь рейс · сумма двух плеч');
+  const aggregate = metricTable(flightAggregate(all,contexts.map(ctx => reportBasis(ctx))),'Весь рейс');
   const sections = contexts.map(({trip,basis,active,comparable},i) => {
     const metrics = comparable ? metricTable(reviewMetrics(trip,basis),'План-факт · UTC и кг') : textBlock('Ожидается выпущенный OFP.');
     const remarks = comparable ? reviewAttention(trip,basis,active) : [];

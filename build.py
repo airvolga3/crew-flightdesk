@@ -6,7 +6,7 @@ from hashlib import sha256
 project = Path(__file__).resolve().parent
 root = project / 'src'
 docs = project / 'docs'
-scripts = ['flight-data.js','calendar-data.js','documents.js','model.js','map-base.js','map.js',
+scripts = ['flight-data.js','calendar-data.js','documents.js','model.js','scheduled-workspace.js','map-base.js','map.js',
            'journey-model.js','archive-model.js','aircraft-handover.js','duty-schedule.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js','archive-ui.js','fuel-order-ui.js',
            'map-interaction.js','planner-ui.js','route-proposal-ui.js','role-briefing.js','team-sync.js','team-journal.js','tech-journal-ui.js','tech-handover-ui.js','station-ui.js','ui.js','calendar-ui.js','fullscreen-map.js']
 def encoded_asset(name, media_type):

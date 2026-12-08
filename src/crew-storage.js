@@ -1,4 +1,5 @@
-const journeys = Object.fromEntries(Object.keys(fleet).map(type => [type, [newJourney(), newJourney()]]));
+const journeys = Object.fromEntries(Object.keys(fleet).map(type => [type, legs.map(newJourney)]));
+const crewStorageKey = workspaceAssignment ? 'flight:' + workspaceAssignment.id : 'flight';
 const sessionFiles = new Map();
 const pendingFiles = new Map();
 let crewDatabase = null;
@@ -47,15 +48,15 @@ function showStorage() {
 async function startCrewStorage() {
   try {
     crewDatabase = await openCrewDatabase();
-    const previous = await crewRead('state', 'flight');
+    const previous = await crewRead('state', crewStorageKey);
     if (previous?.schema === 1) {
       for (const type of Object.keys(fleet)) {
         const briefing = previous.briefings[type];
         const trips = previous.journeys[type];
         const drafts = previous.plannerDrafts?.[type];
-        migrateAircraftDesignation(type, briefing, trips, drafts);
+        if (!workspaceAssignment) migrateAircraftDesignation(type, briefing, trips, drafts);
         if (briefing) sessions.set(type, briefing);
-        if (trips) journeys[type] = trips;
+        if (trips && !workspaceReadOnly) journeys[type] = trips;
         if (drafts) plannerDrafts[type] = drafts;
         if (previous.dutyCheckins?.[type]) dutyCheckins[type] = previous.dutyCheckins[type];
         if (previous.preparationChecks?.[type]) preparationChecks[type] = previous.preparationChecks[type];
@@ -101,7 +102,7 @@ function persistCrew(withFiles = []) {
       transaction.oncomplete = () => finish(true);
       transaction.onabort = () => finish(false);
       const stateStore = transaction.objectStore('state');
-      stateStore.put({ schema: 1, briefings: Object.fromEntries(sessions), journeys, plannerDrafts, dutyCheckins, preparationChecks, briefingDecisions }, 'flight');
+      stateStore.put({ schema: 1, briefings: Object.fromEntries(sessions), journeys, plannerDrafts, dutyCheckins, preparationChecks, briefingDecisions }, crewStorageKey);
       const filesStore = transaction.objectStore('files');
       for (const { id, bytes, mime } of staged) filesStore.put({ bytes,mime }, id);
     } catch {

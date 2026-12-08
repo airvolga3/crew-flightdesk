@@ -179,7 +179,7 @@ function routeMapCanvas(canvas, leg, scope, selected, width, height, ratio = 1, 
       polyline(line.points, line.color, line.width, line.dash);
     }
   } else {
-    const indices = scope === 'all' ? [1 - leg, leg] : [leg];
+    const indices = scope === 'all' ? [...routes.keys()].filter(index => index !== leg).concat(leg) : [leg];
     indices.forEach(index => {
       const route = routes[index];
       const main = route.fixes.map(key => points[key]);

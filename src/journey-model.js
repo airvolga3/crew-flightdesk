@@ -1,4 +1,3 @@
-const demoISO = '2027-01-18';
 const actualTimes = [
   ['offblock', 'От колодок'], ['takeoff', 'Взлёт'],
   ['landing', 'Посадка'], ['onblock', 'На колодках'],
@@ -34,11 +33,14 @@ function newJourney() {
 function makeBasis(pack, index) {
   const planned = navLog(pack.type, index);
   const fuel = fuelPlan(pack.type, index);
+  const movement = legs[index];
   return {
     type: pack.type, version: pack.number, aircraft: pack.aircraft, index, ofp: pack.docs?.find(doc => doc.id === 'ofp')?.version ?? 1,
     ...fuel, cargo: pack.cargoMass,
-    offblock: demoISO + 'T' + legs[index].depart, takeoffAt: demoISO + 'T' + routes[index].takeoff,
-    landing: demoISO + 'T' + planned.at(-1).eta, onblock: demoISO + 'T' + legs[index].arrive,
+    offblock: movement.offblock?.slice(0, 16) ?? demoISO + 'T' + movement.depart,
+    takeoffAt: movement.takeoff?.slice(0, 16) ?? demoISO + 'T' + routes[index].takeoff,
+    landing: movement.landing?.slice(0, 16) ?? demoISO + 'T' + planned.at(-1).eta,
+    onblock: movement.onblock?.slice(0, 16) ?? demoISO + 'T' + movement.arrive,
     atLanding: planned.at(-1).remaining,
   };
 }

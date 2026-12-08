@@ -66,14 +66,12 @@ function updateFullMap() {
 function openRouteMap(source, trigger) {
   if (fullMapDialog.open) return;
   const theme = document.documentElement.dataset.viewTheme ?? 'night';
-  const inCalendar = source === 'calendar';
   const planner = source === 'planner' ? plannerMapLayers(theme) : null;
-  const legs = planner ? [{ points: planner.route, alternate: planner.alternate }] :
-    inCalendar ? selectedCalendarFlight.legs : issuedChartLegs();
-  const leg = planner ? 0 : inCalendar ? calendarLegIndex : view.leg;
-  const scope = !planner && (trigger.dataset.mapScope === 'all' || (!inCalendar && view.mapScope === 'all')) ? 'all' : 'leg';
-  const point = planner ? plannerView.point : inCalendar ? calendarMapPoint : view.point;
-  fullMapView = { source, trigger, theme, legs, leg, scope, point, planner, id: inCalendar ? selectedCalendarFlight.id : view.flightId };
+  const legs = planner ? [{ points: planner.route, alternate: planner.alternate }] : issuedChartLegs();
+  const leg = planner ? 0 : view.leg;
+  const scope = !planner && (trigger.dataset.mapScope === 'all' || view.mapScope === 'all') ? 'all' : 'leg';
+  const point = planner ? plannerView.point : view.point;
+  fullMapView = { source, trigger, theme, legs, leg, scope, point, planner, id: view.flightId };
   Object.assign(fullMapCamera, { zoom: 1, x: 0, y: 0 });
   byId('full-map-leg-control').hidden = legs.length < 2;
   fullMapLegControl.innerHTML = '<option value="all">Весь рейс</option>' +

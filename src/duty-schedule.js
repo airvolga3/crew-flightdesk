@@ -39,17 +39,18 @@ function applyDutyCheckin(type, role, key, action, at, steps = dutyCheckins[type
 }
 
 function dutySchedule(type) {
-  const profile = dutyProfiles[type];
+  const scheduled = workspaceAssignment?.type === type;
+  const profile = scheduled ? { ...dutyProfiles[type], report: calendarUtcTime(workspaceFlight.report), finishAtAircraft: 10, debrief: 15 } : dutyProfiles[type];
   const start = legs[0].origin;
   const stop = legs[0].destination;
-  const destination = legs[1].destination;
+  const destination = legs.at(-1).destination;
   const medicalStart = timePlus(profile.report, 5);
   const medicalEnd = timePlus(medicalStart, profile.medical);
   const briefingStart = timePlus(medicalEnd, 5);
   const briefingEnd = timePlus(briefingStart, profile.briefing);
   const transferStart = timePlus(briefingEnd, 5);
   const atAircraft = timePlus(transferStart, profile.drive);
-  const onBlock = legs[1].arrive;
+  const onBlock = legs.at(-1).arrive;
   const leaveAircraft = timePlus(onBlock, profile.finishAtAircraft);
   const debriefStart = timePlus(leaveAircraft, 10);
   const debriefEnd = timePlus(debriefStart, profile.debrief);
@@ -74,9 +75,9 @@ function dutySchedule(type) {
   return {
     report: profile.report, finish, debriefStart, debriefEnd, briefingStart, turnaroundBriefing, medicalStart, transferStart,
     vehicle: profile.vehicle,
-    duration: dutyMinutes(finish) - dutyMinutes(profile.report),
+    duration: scheduled ? minutesBetween(workspaceFlight.report.slice(0, 16), workspaceFlight.end.slice(0, 16)) : dutyMinutes(finish) - dutyMinutes(profile.report),
     airborne: routes.reduce((sum, route) => sum + route.minutes.at(-1), 0),
-    block: legs.reduce((sum, leg) => sum + dutyMinutes(leg.arrive) - dutyMinutes(leg.depart), 0),
+    block: legs.reduce((sum, leg) => sum + (leg.onblock ? minutesBetween(leg.offblock.slice(0, 16), leg.onblock.slice(0, 16)) : dutyMinutes(leg.arrive) - dutyMinutes(leg.depart)), 0),
     groups: [
       { title: 'До вылета · ' + start, rows: [
         event('arrival', 'Прибытие в аэропорт', timePlus(profile.report, -10), null, 'Проходная экипажей · ориентир для прибытия'),
@@ -89,15 +90,14 @@ function dutySchedule(type) {
           'Стоянка · осмотр, документы и готовность борта'),
       ] },
       legGroup(0),
-      { title: 'Техническая посадка · ' + stop, rows: [
+      ...(legs[1] ? [{ title: 'Техническая посадка · ' + stop, rows: [
         event('turnaround', 'Работы на стоянке', timePlus(legs[0].arrive, 5), timePlus(legs[0].arrive, 35),
           'Координация заправки, обслуживания и загрузки по заданию станции'),
         event('briefing-leg2', 'Брифинг второго плеча', turnaroundBriefing, turnaroundBriefingEnd,
           'На борту · обновления OFP, погоды, NOTAM и запасного'),
         event('ready-leg2', 'Подготовка к продолжению рейса', turnaroundBriefingEnd, legs[1].depart,
           'Стоянка · сверка документов и готовности'),
-      ] },
-      legGroup(1),
+      ] }, legGroup(1)] : []),
       { title: 'По прибытии · ' + destination, rows: [
         event('postflight', 'Работы у ВС', onBlock, leaveAircraft, 'Зафиксировать времена, остаток топлива и замечания. Передать борт и документы по заданию станции.'),
         event('transfer-from-aircraft', 'Выезд со стоянки', leaveAircraft, debriefStart,
@@ -117,7 +117,8 @@ function dutyActual(type, row) {
   const { leg, field } = row.record;
   const at = journeyFor(type, leg).actual[field];
   if (!at) return null;
-  const offset = minutesBetween(demoISO + 'T' + row.from, at);
+  const planned = legs[leg][field]?.slice(0, 16) ?? demoISO + 'T' + row.from;
+  const offset = minutesBetween(planned, at);
   const when = at.slice(0, 10) === demoISO ? at.slice(11, 16) : shortUTC(at);
   return when + ' UTC · ' + (offset > 0 ? '+' : '') + offset + ' мин';
 }
@@ -171,14 +172,14 @@ function dutyCheckControls(type, row, own, showTeam) {
 function dutyPane(model) {
   const type = model.pack.type;
   const plan = dutySchedule(type);
-  const own = fleet[type].flight.some(member => member.id === view.role);
+  const own = !workspaceReadOnly && fleet[type].flight.some(member => member.id === view.role);
   const showTeam = model.dispatch || view.role === 'captain';
   const steps = plan.groups.flatMap(group => group.rows);
   return '<dl class="duty-totals">' +
     '<div><dt>Плановое рабочее время</dt><dd>' + dutyDuration(plan.duration) +
     '</dd><span>' + dutyWindow(plan.report, plan.finish) + ' UTC</span></div>' +
-    '<div><dt>В воздухе</dt><dd>' + dutyDuration(plan.airborne) + '</dd><span>Два плеча по OFP</span></div>' +
-    '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>Сумма двух плеч</span></div></dl>' +
+    '<div><dt>В воздухе</dt><dd>' + dutyDuration(plan.airborne) + '</dd><span>По OFP</span></div>' +
+    '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>По рейсу</span></div></dl>' +
     dutyProgress(type, steps, own) +
     '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. ' +
     (own ? 'Отмечайтесь после каждого шага. Фиксируется время отметки. ' : '') +
@@ -196,13 +197,13 @@ function dutyPane(model) {
           (actual ? '<small class="duty-actual">Факт ' + actual + '</small>' : '') +
           dutyCheckControls(type, row, own, showTeam) + '</div></li>';
       }).join('') + '</ol></section>').join('') +
-    '<div class="inline-actions duty-actions"><button type="button" class="action" data-phase="airborne">Внести фактические времена</button>' +
+    '<div class="inline-actions duty-actions"><button type="button" class="action" data-phase="airborne">' + (workspaceReadOnly ? 'Открыть бортжурнал' : 'Внести фактические времена') + '</button>' +
     '<button type="button" class="action" data-phase="review">Открыть итоги рейса</button>' +
     '<button type="button" class="action" data-doc="contacts">Служебные контакты</button></div>';
 }
 
 function changeDutyCheckin(control) {
-  if (!storageReady || view.phase !== 'schedule') return;
+  if (!storageReady || !teamCanWrite() || view.phase !== 'schedule') return;
   const row = control.closest('[data-duty-step]');
   const key = row.dataset.dutyStep;
   const action = control.dataset.dutyCheck;

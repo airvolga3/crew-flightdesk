@@ -1,6 +1,9 @@
-const view = { flightId: 'DEMO707', get type() { return demoFlights[this.flightId].type; }, leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null };
+const view = { flightId: workspaceFlight?.id ?? 'DEMO707', get type() {
+  return workspaceAssignment?.id === this.flightId ? workspaceAssignment.type : demoFlights[this.flightId].type;
+}, leg: 0, role: workspacePersonalRole ?? 'captain', phase: workspaceReadOnly ? 'review' : 'briefing', tab: 'overview', mapScope: 'leg', point: null };
 const sessions = new Map([[view.type, createState(view.type)]]);
 let state = sessions.get(view.type);
+seedArchivedCalendarJourneys(view.type, state);
 const tabs = { overview: 'Сводка', route: 'Маршрут', planner: 'Планировщик', weather: 'Погода', documents: 'Документы', changes: 'Изменения' };
 const byId = id => document.getElementById(id);
 const ver = number => 'v' + number;
@@ -20,18 +23,20 @@ function renderNavigation() {
   const spec = fleet[view.type];
   const option = (id, label, active) => '<option value="' + id + '"' + (active === id ? ' selected' : '') + '>' + label + '</option>';
   const roleOptions = list => list.map(member => option(member.id, assignedMemberLabel(view.type, member), view.role)).join('');
-  const lock = teamSession ? ' disabled' : '';
-  byId('roles').innerHTML = '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
+  const lock = teamSession || workspacePersonalRole ? ' disabled' : '';
+  const flightOptions = workspaceAssignment ? '<span class="tag neutral">' + flightLabel(view.flightId) + ' · ' + spec.type + '</span>' : '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
-    '</select></label><label>Рабочее место в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
+    '</select></label>';
+  byId('roles').innerHTML = flightOptions + '<label>Рабочее место в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
     '<optgroup label="Наземные службы">' + option('ground', 'ЦУП', view.role) + '</optgroup></select></label>';
   byId('legs').innerHTML = legs.map((leg, index) =>
     '<button type="button" class="leg" data-leg="' + index + '" aria-pressed="' + (view.leg === index) + '">' +
-    '<span class="leg-head">Плечо ' + (index + 1) + ' из 2</span>' +
+    '<span class="leg-head">Плечо ' + (index + 1) + ' из ' + legs.length + '</span>' +
     '<span class="leg-name">' + leg.origin + ' → ' + leg.destination + '</span>' +
-    '<span class="leg-time">' + leg.depart + ' — ' + leg.arrive + ' UTC</span></button>'
+    '<span class="leg-time">' + leg.depart + ' — ' + leg.arrive + ' UTC' +
+    (leg.onblock && !leg.onblock.startsWith(leg.offblock.slice(0, 10)) ? ' (+1 день)' : '') + '</span></button>'
   ).join('');
   byId('tabs').innerHTML = Object.entries(tabs).map(([id, label]) =>
     '<button type="button" data-tab="' + id + '" aria-pressed="' + (view.tab === id) + '">' + label +
@@ -160,6 +165,7 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
+    scheduledInternationalOverview(view.leg) +
     (teamSession ? dutyReadinessSection(pack.type, view.leg) + fuelOrderPreview(view.leg, model) + routeProposalSection(model, view.leg) : '') +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
@@ -324,9 +330,10 @@ function deviceStatus(model) {
 }
 
 function scenarios(model) {
+  if (workspaceReadOnly) return '<section class="side-panel scenario"><h2>Архивная запись</h2><p>Учебный рейс выполнен, итоги приняты ЦУП.</p></section>';
   const completed = Boolean(journeyFor(view.type, view.leg).closed);
   const { original } = flightForType(model.pack.type);
-  let controls = teamSession ? '' : button('show-ground', 'Перейти в ЦУП');
+  let controls = teamSession || workspacePersonalRole ? '' : button('show-ground', 'Перейти в ЦУП');
   if (model.dispatch) {
     const alsoNext = view.leg === 0 && !journeyFor(view.type, 1).closed && current(activeBriefing(), 1).aircraft === original;
     const station = model.pack.stationChange || canStartStationChange(model.pack, view.leg);
@@ -360,9 +367,13 @@ function render() {
   illustration.setAttribute('aria-label', 'Фетровая иллюстрация · ' + aircraft);
   illustration.querySelector('figcaption').textContent = aircraft;
   const flight = flightLabel(view.flightId);
+  byId('workspace-date').textContent = demoDay + ' · UTC';
+  byId('open-team').hidden = Boolean(workspaceAssignment);
+  byId('workspace-status').textContent = workspaceReadOnly ? 'Выполнен · архивная запись' : workspaceFlight ? calendarStatuses[workspaceFlight.status] : '';
+  byId('open-calendar').textContent = !teamSession && view.role === 'ground' ? 'Календарь рейсов' : 'Мой график';
   byId('active-flight').textContent = flight;
   byId('route-title').textContent = aircraft;
-  byId('flight-footer').textContent = flight + ' · два плеча';
+  byId('flight-footer').textContent = flight + ' · плеч: ' + legs.length;
   if (!document.documentElement.dataset.calendarPage) document.title = 'Электронный рейс · ' + flight;
   const leg = legs[view.leg];
   const offline = !model.dispatch && !model.device.online;
@@ -480,12 +491,12 @@ document.addEventListener('submit', event => {
 
 document.addEventListener('change', event => {
   const { id, value } = event.target;
-  if (teamSession && (id === 'choose-flight' || id === 'choose-role')) return;
+  if ((teamSession || workspacePersonalRole) && (id === 'choose-flight' || id === 'choose-role')) return;
   if (id === 'choose-flight' && Object.hasOwn(demoFlights, value)) {
     view.flightId = value;
     if (!sessions.has(view.type)) sessions.set(view.type, createState(view.type));
     state = sessions.get(view.type);
-    Object.assign(view, { leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
+    Object.assign(view, { leg: 0, role: workspacePersonalRole ?? 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
     resetPlannerView();
   } else if (id === 'choose-role' && (value === 'ground' || state.devices[value])) {
     view.role = value;
@@ -506,7 +517,7 @@ document.addEventListener('click', event => {
   if (appearance) { setAppearance(appearance); return; }
   if (doc) { openDocument(doc); return; }
   if (!(leg || tab || action || scope || point || phase)) return;
-  if (action && !storageReady) return;
+  if (action && (!storageReady || workspaceReadOnly || (workspacePersonalRole && action === 'show-ground'))) return;
   if (action && teamSession) {
     void sendTeamOperation({ kind: 'briefing', action, leg: view.leg, package: details().pack.number });
     return;
@@ -522,7 +533,7 @@ document.addEventListener('click', event => {
     state = createState(view.type);
     sessions.set(view.type, state);
     briefingDecisions[view.type] = legs.map(newBriefingDecision);
-    Object.assign(view, { leg: 0, role: 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
+    Object.assign(view, { leg: 0, role: workspacePersonalRole ?? 'captain', phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
   } else if (action === 'show-ground') {
     view.role = 'ground';
   } else if (action && !apply(state, action, view)) {

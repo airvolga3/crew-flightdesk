@@ -54,21 +54,22 @@ const stationKeys = leg => [routes[leg].fixes[0], routes[leg].fixes.at(-1), rout
 
 function weatherReport(leg) {
   const keys = stationKeys(leg);
-  return textBlock('Наблюдения на 06:00 UTC. Для планового времени вылета и прилёта смотрите интервалы TAF. Все сводки созданы для учебного маршрута.') +
+  return textBlock('Для планового времени вылета и прилёта смотрите интервалы TAF. Все сводки созданы для учебного маршрута.') +
     '<div class="weather-list">' + keys.map((key, index) => {
       const station = points[key];
-      const data = meteo[key];
+      const data = (meteo[leg] ?? meteo)[key];
       return '<section class="weather-station"><h3>' + station.name + ' <span>· ' +
-        ['Вылет','Назначение','Запасной'][index] + '</span></h3><dl class="wx-values">' +
+        ['Вылет','Назначение','Запасной'][index] + '</span></h3><p class="hint">Наблюдение ' + data.obs + ' UTC</p><dl class="wx-values">' +
         [['Ветер',data.wind],['Видимость',data.visibility],['Облачность',data.clouds],['Темп. / точка росы',data.temp],['QNH',data.qnh + ' гПа']]
           .map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + value + '</dd></div>').join('') +
         '</dl><div class="wx-code"><strong>METAR · ' + station.id + '</strong><code>' + data.metar +
-        '</code></div><div class="wx-code"><strong>TAF · ' + station.id + ' · 06:00–18:00 UTC</strong><code>' +
+        '</code></div><div class="wx-code"><strong>TAF · ' + station.id + ' · ' + (data.validity ?? '06:00–18:00 UTC') + '</strong><code>' +
         data.taf + '</code></div><p>' + data.forecast + '</p></section>';
     }).join('') + '</div>' + fields([
-      ['По маршруту', leg === 0 ? 'Учебная зона облачности возле точки Д-Т03.' : 'Учебная зона турбулентности возле точки Д-Т05.'],
+      ['По маршруту', workspaceAssignment ? 'Сверка прогноза по учебному маршруту ' + legs[leg].origin + ' → ' + legs[leg].destination + '.' :
+        leg === 0 ? 'Учебная зона облачности возле точки Д-Т03.' : 'Учебная зона турбулентности возле точки Д-Т05.'],
       ['Материалы SIGMET', 'Для примера действующие сообщения не загружены.'],
-      ['На техпосадке', 'В учении обсудить снег и возможность наземной противообледенительной обработки перед вторым плечом.'],
+      ...(legs.length > 1 ? [['На техпосадке', 'Учебная сверка погоды и готовности станции.']] : []),
     ], 'Погодные условия по маршруту');
 }
 
@@ -80,7 +81,7 @@ function ofpContents(pack, legIndex) {
   const alternate = points[route.alternate];
   const arrive = log.at(-1);
   return fields([
-    ['Рейс', flightLabel(flightForType(pack.type).id) + ' · плечо ' + (legIndex + 1) + ' из 2'],
+    ['Рейс', flightLabel(flightForType(pack.type).id) + ' · ' + demoDay + ' · плечо ' + (legIndex + 1) + ' из ' + legs.length],
     ['ВС', fleet[pack.type].type + ' · ' + pack.aircraft],
     ['Плановая масса груза', kg(pack.cargoMass)],
     ['Плановые времена UTC', 'От колодок ' + leg.depart + ' / взлёт ' + route.takeoff +
@@ -106,7 +107,7 @@ function ofpContents(pack, legIndex) {
 function cargoRows(load) {
   if (!load) return [];
   return [
-    ['ДЕМО-A', 'Упакованное промышленное оборудование', load.mass - 4800, 'П-01'],
+    ['ДЕМО-A', workspaceAssignment?.mission ?? 'Упакованное промышленное оборудование', load.mass - 4800, 'П-01'],
     ['ДЕМО-B', 'Комплектующие и тара', 4400, 'П-02'],
     ['ДЕМО-C', 'Измерительный модуль с установленной батареей', 400, 'П-03'],
   ];

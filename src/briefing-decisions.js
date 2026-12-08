@@ -93,7 +93,7 @@ function ofpConfirmationSection(model, leg, inDocument = false) {
 }
 
 function savePilotDuties(form) {
-  if (!storageReady || view.phase !== 'briefing' || view.tab !== 'overview' || !form.reportValidity()) return;
+  if (!storageReady || !teamCanWrite() || view.phase !== 'briefing' || view.tab !== 'overview' || !form.reportValidity()) return;
   if (teamSession) {
     void sendTeamOperation({ kind: 'assignment', leg: view.leg, pf: form.elements.pilot.value,
       previous: decisionsFor(view.type)[view.leg].assignment?.revision ?? 0 });
@@ -108,7 +108,7 @@ function savePilotDuties(form) {
 
 function saveOfpConfirmation() {
   const dialog = byId('document-dialog');
-  if (!storageReady || !dialog.open) return;
+  if (!storageReady || !teamCanWrite() || !dialog.open) return;
   const model = details();
   if (teamSession) {
     void sendTeamOperation({ kind: 'ofp', leg: view.leg, key: dialog.dataset.ofpKey });

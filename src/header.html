@@ -229,10 +229,10 @@ dialog form { margin-top: 18px; }
   </div>
 </header>
 <main class="shell" id="app-shell">
-  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
+  <div class="training"><strong>Учебная демоверсия</strong><span id="workspace-status"></span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
-      <div class="flight-meta"><strong id="active-flight"></strong><span>18 января 2027 · UTC</span></div>
+      <div class="flight-meta"><strong id="active-flight"></strong><span id="workspace-date"></span></div>
       <h1 id="route-title"></h1>
       <p class="route-active" id="route-active"></p>
       <div class="route-status" id="route-status"></div>
@@ -266,10 +266,12 @@ dialog form { margin-top: 18px; }
   <section class="calendar-surface">
   <header class="calendar-header">
     <h1 id="calendar-title" tabindex="-1">Календарь рейсов</h1>
-    <button type="button" class="action" data-calendar-workspace>К рабочему месту</button>
+    <div class="inline-actions"><button type="button" class="action" id="calendar-role-change" data-calendar-role-change>Сменить рабочее место</button>
+      <button type="button" class="action" data-calendar-workspace>Вернуться к рейсу</button></div>
   </header>
   <div id="calendar-list-view">
-    <p class="hint">Январь 2027 · учебное расписание. Выберите рейс, чтобы открыть его страницу. Дата и явка в UTC.</p>
+    <p id="calendar-scope" class="hint"></p>
+    <p id="calendar-denied" class="notice warn" hidden>Этот рейс отсутствует среди назначений вашего рабочего места.</p>
     <form id="calendar-filters" class="calendar-filters" role="search" aria-label="Фильтры рейсов">
       <label>Дата<input type="date" name="date" id="calendar-date"></label>
       <label>Номер рейса<input type="search" name="number" placeholder="DEMO 747"></label>
@@ -282,7 +284,7 @@ dialog form { margin-top: 18px; }
       <aside class="calendar-sidebar" aria-label="Даты и подробные сценарии">
         <h3>Январь 2027</h3>
         <div id="calendar-month"></div>
-        <h3>Сценарии по типам ВС</h3>
+        <h3 data-calendar-featured-title>Учебные сценарии</h3>
         <div id="calendar-featured" class="calendar-featured"></div>
       </aside>
       <section class="calendar-results" aria-label="Список рейсов">
@@ -293,7 +295,6 @@ dialog form { margin-top: 18px; }
   </div>
   </section>
 </main>
-<main class="shell calendar-page" id="calendar-detail" aria-labelledby="calendar-flight-title" hidden></main>
 <dialog id="full-map-dialog" aria-labelledby="full-map-title">
   <div class="full-map-shell">
     <header class="full-map-heading">

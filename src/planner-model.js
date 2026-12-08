@@ -1,13 +1,26 @@
-const plannerDrafts = Object.fromEntries(Object.keys(fleet).map(type => [type, [null, null]]));
-const plannerAreas = [
+const plannerDrafts = Object.fromEntries(Object.keys(fleet).map(type => [type, routes.map(() => null)]));
+const scheduledPlannerGeometry = workspaceAssignment ? routes.map((route, index) => {
+  const issued = plannerIssued(index);
+  const pivot = Math.floor(issued.length / 2);
+  const a = issued[pivot - 1], b = issued[pivot];
+  const lat = (a.lat + b.lat) / 2, lon = (a.lon + b.lon) / 2;
+  const length = Math.hypot(b.lat - a.lat, b.lon - a.lon);
+  const radius = Math.min(1, length / 8);
+  const shiftLat = (b.lon - a.lon) / length * radius * 2.4;
+  const shiftLon = (a.lat - b.lat) / length * radius * 2.4;
+  const offset = sign => [a, b].map(point => [point.lat + sign * shiftLat, point.lon + sign * shiftLon]);
+  return { zone: { south: lat - radius, north: lat + radius, west: lon - radius, east: lon + radius },
+    bypasses: { north: offset(1), south: offset(-1) }, pivot };
+}) : null;
+const plannerAreas = scheduledPlannerGeometry?.map(item => item.zone) ?? [
   { south: 52.3, north: 55, west: 53.1, east: 56.4 },
   { south: 48, north: 50.5, west: 85, east: 88.2 },
 ];
-const plannerBypasses = [
+const plannerBypasses = scheduledPlannerGeometry?.map(item => item.bypasses) ?? [
   { north: [[55.85, 50.5], [56.2, 57.8]], south: [[50.9, 51.8], [50.75, 58.2]] },
   { north: [[51.35, 83.3], [51.6, 90.1]], south: [[46.45, 82.4], [46.3, 90.9]] },
 ];
-const plannerRegion = { south: 38, north: 63, west: 29, east: 115 };
+const plannerRegion = workspaceAssignment ? { south: 10, north: 79, west: 15, east: 150 } : { south: 38, north: 63, west: 29, east: 115 };
 const plannerNames = { issued: 'Маршрут из OFP', north: 'Северный обход', south: 'Южный обход', draft: 'Черновик' };
 
 function plannerIssued(leg) {
@@ -79,7 +92,8 @@ function plannerVariants(leg, draft) {
       const id = prefix + (index + 1);
       return { key: direction + (index + 1), id, name: id, lat, lon };
     });
-    return [issued[0], issued[1], ...middle, issued[3], issued.at(-1)];
+    const pivot = scheduledPlannerGeometry?.[leg].pivot;
+    return pivot ? [...issued.slice(0, pivot), ...middle, ...issued.slice(pivot)] : [issued[0], issued[1], ...middle, issued[3], issued.at(-1)];
   };
   return [make('issued', issued), make('north', bypass('north')), make('south', bypass('south')), make('draft', draft.route)];
 }

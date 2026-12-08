@@ -34,13 +34,59 @@ assert.equal(rehearsal.legs[0].origin.name, 'Северный');
 assert.equal(rehearsal.legs[0].destination.name, 'Степной');
 assert.equal(rehearsal.legs[0].cargo, 22400);
 assert.equal(rehearsal.legs[0].offblock, '2027-01-18T08:40:00.000Z');
-const query = search => new URLSearchParams(search);
-assert.equal(readCalendarPage(query('?screen=calendar')).screen, 'calendar');
-assert.equal(readCalendarPage(query('?flight=DEMO125')).flight.id, 'DEMO125');
-assert.equal(readCalendarPage(query('?flight=DEMO751')).flight.status, 'completed');
-assert.equal(readCalendarPage(query('?flight=DEMO747')).screen, 'rehearsal');
-assert.equal(readCalendarPage(query('?flight=DEMO747'), 'DEMO707').screen, 'flight');
-assert.equal(readCalendarPage(query('?flight=DEMO747'), 'DEMO747').screen, 'rehearsal');
-assert.equal(readCalendarPage(query('?flight=invalid')).screen, 'workspace');
+const captain = { role: 'captain', name: 'Сергей Кедров' };
+assert.ok(calendarFlights.some(flight => canOpenCalendarFlight(flight, captain)));
+assert.ok(!calendarFlights.some(flight => flight.type === 'b747' && canOpenCalendarFlight(flight, captain)));
+assert.ok(!canOpenCalendarFlight(rehearsal, captain));
+assert.ok(canOpenCalendarFlight(rehearsal, { role: 'captain', name: 'Константин Мерзляков' }));
+assert.ok(!canOpenCalendarFlight(rehearsal, { role: 'firstOfficer', name: 'Константин Мерзляков' }));
+assert.ok(!canOpenCalendarFlight(rehearsal, { room: 'DEMO707' }));
+assert.ok(canOpenCalendarFlight(rehearsal, { room: 'DEMO747' }));
+const distinct = calendarFlights.find(flight => flight.id === 'DEMO125');
+const prepared = buildCalendarWorkspace(distinct);
+assert.equal(prepared.assignment.crew.captain, 'Сергей Кедров');
+assert.equal(prepared.legs[0].origin, 'Волжский');
+assert.equal(prepared.legs.at(-1).destination, 'Оазис');
+assert.equal(prepared.routes[0].alternate, 'Д-ПТ');
+assert.equal(prepared.legs[0].cargo, distinct.legs[0].cargo);
+const overnight = calendarFlights.find(flight => flight.id === 'DEMO751');
+const pacific = buildCalendarWorkspace(overnight);
+assert.equal(pacific.legs.length, 1);
+assert.equal(pacific.legs[0].onblock.slice(0, 10), '2027-01-11');
 `, { assert, URLSearchParams });
 console.log('PASS: calendar counts, filters, four detailed routes, leg data and DEMO 747 compatibility');
+
+const core = ['documents.js', 'model.js', 'scheduled-workspace.js', 'journey-model.js', 'duty-schedule.js', 'planner-model.js']
+  .map(file => fs.readFileSync('src/' + file, 'utf8')).join('\n');
+const ids = vm.runInNewContext(src + '\ncalendarFlights.map(flight => flight.id)', {});
+for (const id of ids) {
+  vm.runInNewContext(src + '\n' + core + `
+assert.equal(workspaceFlight.id, expectedId);
+const briefing = createState(workspaceFlight.type);
+const schedule = dutySchedule(workspaceFlight.type);
+assert.ok(Number.isFinite(schedule.duration) && schedule.duration > 0);
+assert.equal(schedule.report, calendarUtcTime(workspaceFlight.report));
+assert.equal(schedule.finish, calendarUtcTime(workspaceFlight.end));
+assert.equal(briefing.versions.length, workspaceFlight.legs.length);
+assert.equal(flightForType(workspaceFlight.type).crew.captain, workspaceFlight.crew.captain);
+for (const [index, leg] of workspaceFlight.legs.entries()) {
+  const pack = current(briefing, index);
+  const basis = makeBasis(pack, index);
+  assert.equal(pack.cargoMass, leg.cargo);
+  assert.equal(basis.onblock, leg.onblock.slice(0, 16));
+  assert.equal(basis.block, leg.fuel.block);
+  assert.ok(ofpContents(pack, index).includes(leg.destination.name));
+  assert.ok(weatherReport(index).includes(leg.alternate.name));
+  const variants = plannerVariants(index, newPlannerDraft(workspaceFlight.type, index, pack));
+  assert.ok(variants.every(item => item.route.at(-1).name === leg.destination.name));
+}
+const journeys = {};
+seedArchivedCalendarJourneys(workspaceFlight.type, briefing);
+if (workspaceReadOnly) {
+  assert.equal(journeys[workspaceFlight.type].length, workspaceFlight.legs.length);
+  assert.ok(journeys[workspaceFlight.type].every(leg => leg.closed && leg.receipt && leg.actual.onblock));
+}
+`, { assert, URLSearchParams, structuredClone, location: { search: '?flight=' + id, hash: '' },
+    sessionStorage: { getItem: () => null }, expectedId: id });
+}
+console.log('PASS: 32 full workplaces with flight-specific crew, legs, plans, weather and archived actuals');

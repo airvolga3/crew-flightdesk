@@ -96,8 +96,6 @@
 .full-map-departure, .full-map-arrival, .full-map-alternate { width: 8px; height: 8px; background: var(--route-mark); }
 .full-map-departure { border-radius: 50%; }
 .full-map-alternate { transform: rotate(45deg); background: var(--alternate-mark); }
-.calendar-map-preview { position: relative; display: block; min-width: 0; width: 100%; padding: 0; border: 0; border-radius: 8px; background: none; }
-.calendar-map-expand { position: absolute; right: 9px; bottom: 9px; padding: 6px 9px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--paper); font-size: 13px; font-weight: 650; }
 @media (max-width: 680px) {
   .full-map-layout { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   .full-map-info {

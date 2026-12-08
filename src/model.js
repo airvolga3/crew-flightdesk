@@ -1,27 +1,31 @@
-const legs = [
+let legs = [
   { origin: 'Северный', destination: 'Степной', from: 'А', to: 'Б', depart: '08:40', arrive: '12:10', purpose: 'Техническая посадка', release: '06:20' },
   { origin: 'Степной', destination: 'Восточный', from: 'Б', to: 'В', depart: '13:25', arrive: '16:05', purpose: 'Выгрузка в пункте назначения', release: '06:24' },
 ];
 
 function initialLoad(index) {
-  return { revision: 1, mass: 22400, source: 'Служба загрузки', confirmedAt: index === 0 ? '06:19' : null };
+  const leg = workspaceAssignment?.legs[index];
+  return { revision: 1, mass: leg?.cargo ?? 22400, source: 'Служба загрузки',
+    confirmedAt: leg && (index === 0 || workspaceAssignment.actual) ? leg.release : index === 0 ? '06:19' : null };
 }
 
 function createState(type = 'il76') {
   const { original } = flightForType(type);
   const versions = legs.map((leg, index) => [{
-    number: 1, at: leg.release, aircraft: original, type, load: initialLoad(index), cargoMass: 22400,
+    number: 1, at: leg.release, aircraft: original, type, load: initialLoad(index), cargoMass: leg.cargo ?? 22400,
     docs: documents(index, leg.release), reason: 'Исходный пакет опубликован',
     detail: 'ЦУП опубликовал учебный комплект для этого плеча.', loadChange: false,
   }]);
   const newDevice = () => ({
     online: true,
     legs: versions.map(history => ({
-      snapshot: structuredClone(history[0]), checkedAt: '06:28', receivedAt: '06:28', reviewed: 0, reviewedAt: null,
+      snapshot: structuredClone(history[0]),
+      checkedAt: workspaceAssignment ? timePlus(history[0].at, 8) : '06:28',
+      receivedAt: workspaceAssignment ? timePlus(history[0].at, 8) : '06:28', reviewed: 0, reviewedAt: null,
     })),
   });
   const devices = Object.fromEntries(members(type).map(member => [member.id, newDevice()]));
-  return { versions, devices, minute: 28 };
+  return { versions, devices, minute: workspaceAssignment ? timeSinceSix(legs[0].release) + 8 : 28 };
 }
 
 // Older demo packets used the same two tail identifiers for all types.
@@ -104,8 +108,7 @@ function canConfirmLoad(pack) {
 
 function nextTime(state) {
   state.minute += 2;
-  const hour = String(6 + Math.floor(state.minute / 60)).padStart(2, '0');
-  return hour + ':' + String(state.minute % 60).padStart(2, '0');
+  return timePlus('06:00', state.minute);
 }
 
 function apply(state, action, context) {
