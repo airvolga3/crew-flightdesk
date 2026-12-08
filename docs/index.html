@@ -654,6 +654,13 @@ dialog::backdrop { background: #081810bb; }
 .role-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .role-links .action { background: var(--paper); }
 .role-links small { display: block; color: var(--amber); }
+.live-weather-panel { margin-block: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--input); }
+.live-weather-panel .inline-actions { align-items: center; margin-bottom: 6px; }
+.live-weather-panel .action { min-height: 44px; align-content: center; }
+.live-weather-panel a:not(.action) { color: var(--teal); }
+.live-weather-panel code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-weather-status { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-block: 8px; }
+.live-weather-status dd { color: var(--muted); font-size: 13px; }
 
 .duty-preview, .duty-totals {
   display: grid;
@@ -9183,9 +9190,143 @@ document.addEventListener('submit', async event => {
   finally { if (button.isConnected) button.disabled = !teamCanWrite(); }
 });
 
+const liveWeatherSample = {
+  stations: [
+    { id: 'EHAM', name: 'Амстердам', role: 'Вылет' },
+    { id: 'EDDF', name: 'Франкфурт', role: 'Назначение' },
+    { id: 'EBBR', name: 'Брюссель', role: 'Запасной в примере' },
+  ],
+  firs: ['EHAA', 'EDGG', 'EDUU', 'EBBU', 'EBUR'],
+  products: ['metar', 'taf', 'sigmet'],
+  source: 'https://aviationweather.gov/data/api/',
+};
+
+const liveWeatherRefreshMs = 5 * 60000;
+const liveWeatherStorageKey = 'flightdesk-awc-weather-sample-v1';
+let savedLiveWeather = {};
+try { savedLiveWeather = JSON.parse(localStorage.getItem(liveWeatherStorageKey)) ?? {}; } catch { /* Optional cache. */ }
+let liveWeatherUnavailable = new Set(liveWeatherSample.products);
+let liveWeatherLastRequest = 0;
+let liveWeatherLoading = false;
+
+const weatherUtcFormat = new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+  hourCycle: 'h23', timeZone: 'UTC',
+});
+
+function liveWeatherUtc(value) {
+  const date = new Date(value ?? NaN);
+  return Number.isFinite(date.getTime()) ? weatherUtcFormat.format(date) + ' UTC' : 'время не указано';
+}
+
+function liveWeatherProductStatus(kind) {
+  const snapshot = savedLiveWeather[kind];
+  if (!snapshot) return liveWeatherLoading ? 'Запрашиваем данные' : 'Данные не получены';
+  const age = Date.now() - Date.parse(snapshot.checkedAt);
+  const saved = liveWeatherUnavailable.has(kind) || age >= liveWeatherRefreshMs * 2;
+  return (saved ? 'Сохранённая копия от ' : 'Источник опрошен в ') + liveWeatherUtc(snapshot.checkedAt);
+}
+
+function liveWeatherStationReport(station, kind) {
+  const name = kind.toUpperCase();
+  const report = savedLiveWeather[kind]?.items?.find(item => item.station === station);
+  if (!report) return '<div class="wx-code"><strong>' + name + '</strong><p class="hint">' +
+    (savedLiveWeather[kind] ? 'Для этого ICAO сводка не получена' : 'Данные недоступны') + '</p></div>';
+  const forecastStatus = kind !== 'taf' ? '' : Date.parse(report.to) <= Date.now() ? ' · срок действия истёк' :
+    Date.parse(report.from) > Date.now() ? ' · срок действия ещё не начался' : '';
+  const older = kind === 'metar' && Date.now() - Date.parse(report.issued) > 2 * 3600000;
+  return '<div class="wx-code"><strong>' + name + '</strong><p class="hint">Выпуск ' + liveWeatherUtc(report.issued) +
+    (kind === 'taf' ? '<br>Действует ' + liveWeatherUtc(report.from) + ' — ' + liveWeatherUtc(report.to) : '') +
+    forecastStatus + (older ? ' · наблюдение старше двух часов' : '') +
+    '</p><code>' + escapeText(report.raw) + '</code></div>';
+}
+
+function liveWeatherResults() {
+  const status = liveWeatherSample.products.map(kind => '<div><dt>' + kind.toUpperCase() + '</dt><dd>' +
+    liveWeatherProductStatus(kind) + '</dd></div>').join('');
+  const anySnapshot = liveWeatherSample.products.some(kind => savedLiveWeather[kind]);
+  const problem = [...liveWeatherUnavailable].map(kind => kind.toUpperCase()).join(', ');
+  const feedback = liveWeatherLoading ? 'Проверяем источник…' : problem && liveWeatherLastRequest ?
+    'Обновление не удалось для ' + problem + '. ' + (anySnapshot ? 'Последние полученные данные показаны с датой.' : 'Повторите запрос при восстановлении связи.') : '';
+  if (!anySnapshot) return feedback ? '<p class="hint" role="status">' + feedback + '</p>' : '';
+  const stations = liveWeatherSample.stations.map(station => '<section class="weather-station"><h4>' + station.id + ' · ' +
+    station.name + '</h4><p class="hint">' + station.role + '</p>' +
+    liveWeatherStationReport(station.id, 'metar') + liveWeatherStationReport(station.id, 'taf') + '</section>').join('');
+  const sigmets = savedLiveWeather.sigmet?.items;
+  const warnings = sigmets?.length ? sigmets.map(item => '<div class="wx-code"><strong>' + escapeText(item.fir) +
+    '</strong><p class="hint">' + liveWeatherUtc(item.from) + ' — ' + liveWeatherUtc(item.to) +
+    (Date.parse(item.to) <= Date.now() ? ' · срок действия истёк' : '') +
+    '</p><code>' + escapeText(item.raw) + '</code></div>').join('') :
+    '<p class="hint">' + (sigmets ? 'Для выбранных FIR/UIR в полученном ответе сообщений не было.' : 'Ответ по SIGMET не получен.') + '</p>';
+  return '<p class="hint" role="status">' + feedback + '</p><dl class="live-weather-status">' + status + '</dl>' +
+    '<div class="weather-list">' + stations + '</div><div class="weather-station"><h4>SIGMET по выбранным FIR/UIR</h4>' +
+    '<p class="hint">' + liveWeatherSample.firs.join(', ') + ' · выборка по районам</p>' + warnings + '</div>';
+}
+
+function liveWeatherPanel() {
+  return '<section class="live-weather-panel" data-live-weather aria-label="Онлайн-погода · отдельный пример">' +
+    '<div class="inline-actions"><h3>Онлайн-погода · отдельный пример</h3>' +
+    (teamApi ? '<button type="button" class="action" data-refresh-weather' + (liveWeatherLoading ? ' disabled' : '') + '>Обновить погоду</button>' :
+      teamPortal ? '<a class="action download" href="' + teamPortal + '/?live-weather=1">Открыть в командной версии</a>' : '') + '</div>' +
+    '<p class="hint">Амстердам → Франкфурт, запасной в примере — Брюссель. Учебная погода выбранного DEMO-рейса приведена ниже.</p>' +
+    '<p><a href="' + liveWeatherSample.source + '" target="_blank" rel="noopener noreferrer">Источник · NOAA Aviation Weather Center</a></p>' +
+    (teamApi ? '<div data-live-weather-results>' + liveWeatherResults() + '</div>' :
+      '<p class="hint">Онлайн-запрос выполняет сервер командной версии.</p>') + '</section>';
+}
+
+function liveNotamPanel() {
+  return '<section class="live-weather-panel" aria-label="Маршрутный NOTAM"><h3>Маршрутный бюллетень NOTAM (PIB)</h3>' +
+    '<p class="hint">Подключение источника оператора требуется для автоматической загрузки по аэродромам, районам полётной информации и времени полёта.</p>' +
+    '<div class="inline-actions"><a class="action download" href="https://www.eurocontrol.int/service/european-ais-database" target="_blank" rel="noopener noreferrer">EUROCONTROL EAD</a>' +
+    '<a class="action download" href="https://aip.caica.ru/notam/?lang=ru" target="_blank" rel="noopener noreferrer">ЦАИ · НОТАМ</a></div></section>';
+}
+
+function repaintLiveWeather() {
+  document.querySelectorAll('[data-live-weather-results]').forEach(node => { node.innerHTML = liveWeatherResults(); });
+  document.querySelectorAll('[data-refresh-weather]').forEach(button => { button.disabled = liveWeatherLoading; });
+}
+
+async function requestLiveWeather() {
+  if (!teamApi || liveWeatherLoading) return;
+  liveWeatherLastRequest = Date.now();
+  liveWeatherLoading = true;
+  repaintLiveWeather();
+  try {
+    const response = await fetch(teamApi + '/v1/weather/sample', { cache: 'no-store', signal: AbortSignal.timeout(14000) });
+    if (!response.ok) throw new Error('Погода недоступна');
+    const result = await response.json();
+    for (const kind of liveWeatherSample.products) {
+      const report = result[kind];
+      if (report?.ok && Number.isFinite(Date.parse(report.checkedAt)) && Array.isArray(report.items)) {
+        savedLiveWeather[kind] = report;
+        liveWeatherUnavailable.delete(kind);
+      } else liveWeatherUnavailable.add(kind);
+    }
+    try { localStorage.setItem(liveWeatherStorageKey, JSON.stringify(savedLiveWeather)); } catch { /* Optional cache. */ }
+  } catch {
+    liveWeatherUnavailable = new Set(liveWeatherSample.products);
+  } finally {
+    liveWeatherLoading = false;
+    repaintLiveWeather();
+  }
+}
+
+function refreshVisibleWeather() {
+  if (!teamApi || document.hidden || Date.now() - liveWeatherLastRequest < liveWeatherRefreshMs) return;
+  const visible = Array.from(document.querySelectorAll('[data-live-weather]')).some(panel => panel.getClientRects().length);
+  if (visible) void requestLiveWeather();
+}
+
+document.addEventListener('visibilitychange', refreshVisibleWeather);
+document.addEventListener('click', event => {
+  if (event.target.closest('[data-refresh-weather]')) void requestLiveWeather();
+});
+if (teamApi) setInterval(refreshVisibleWeather, 30000);
+
 const view = { flightId: workspaceFlight?.id ?? 'DEMO707', get type() {
   return workspaceAssignment?.id === this.flightId ? workspaceAssignment.type : demoFlights[this.flightId].type;
-}, leg: 0, role: workspacePersonalRole ?? 'captain', phase: workspacePersonalRole === 'flightOffice' ? 'logistics' : workspaceReadOnly ? 'review' : 'briefing', tab: 'overview', mapScope: 'leg', point: null };
+}, leg: 0, role: workspacePersonalRole ?? 'captain', phase: workspacePersonalRole === 'flightOffice' ? 'logistics' : workspaceReadOnly ? 'review' : 'briefing',
+tab: initialCalendarParams.get('live-weather') === '1' ? 'weather' : 'overview', mapScope: 'leg', point: null };
 const sessions = new Map([[view.type, createState(view.type)]]);
 let state = sessions.get(view.type);
 seedArchivedCalendarJourneys(view.type, state);
@@ -9348,7 +9489,7 @@ function overview(model) {
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
   return replacementSection(model) + stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
     '<div class="quick-links briefing-quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
-    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button>' +
+    '<button class="action" data-tab="weather">Погода</button><button class="action" data-tab="documents">Документы рейса</button>' +
     '<button class="action" data-doc="contacts">Контакты рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
@@ -9470,7 +9611,9 @@ function renderContent(model) {
   const leg = legs[view.leg];
   const heading = view.tab === 'overview' ? 'Плечо ' + (view.leg + 1) + '. ' + leg.origin + ' → ' + leg.destination : tabs[view.tab];
   const old = model.old || (!model.dispatch && !model.device.online);
-  const body = { overview, route: mapSection, planner: plannerSection, weather: () => weatherReport(view.leg), documents: documentList,
+  const body = { overview, route: mapSection, planner: plannerSection,
+    weather: () => liveWeatherPanel() + '<button type="button" class="action" data-doc="notam">NOTAM и маршрутный бюллетень</button>' +
+      weatherReport(view.leg), documents: documentList,
     changes: () => replacementSection(model) + stationChangeSection(model) + changeLog(model) };
   byId('content').innerHTML = '<div class="content-heading"><div><h2>' + heading + '</h2><p class="hint">Пакет выпустил ЦУП в ' +
     model.pack.at + ' UTC</p></div>' + tag('Пакет ' + ver(model.pack.number), old ? 'warn' : 'neutral') + '</div>' +
@@ -9479,6 +9622,7 @@ function renderContent(model) {
   renderPlannerMap();
   const packLink = byId('download-package');
   if (packLink) makeDownload(packLink, model, model.pack.docs);
+  if (view.tab === 'weather') refreshVisibleWeather();
 }
 
 function groundStatus(model) {
@@ -9660,7 +9804,8 @@ function renderDocument(id, options) {
     exportedMap(view.leg) + '" alt="Учебная карта плеча">' : '';
   byId('document-detail').innerHTML = tag('Учебный документ · ' + doc.short, 'neutral') + '<h2 id="document-title">' +
     doc.title + '</h2>' + docMetadata(doc, model.pack, view.leg) + note + routeImage +
-    '<div class="document-body">' + documentBody(doc, model.pack, view.leg, options) + '</div>' +
+    '<div class="document-body">' + (id === 'weather' ? liveWeatherPanel() : id === 'notam' ? liveNotamPanel() : '') +
+    documentBody(doc, model.pack, view.leg, options) + '</div>' +
     (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
   byId('document-dialog').toggleAttribute('data-contact-directory', id === 'contacts');
@@ -9673,6 +9818,7 @@ function openDocument(id, station, service) {
   renderDocument(id, { station });
   const dialog = byId('document-dialog');
   dialog.showModal();
+  if (id === 'weather') refreshVisibleWeather();
   if (station && service) {
     const contact = dialog.querySelector('.crew-contact-station[open] [data-contact-service="' + service + '"]');
     contact?.focus();

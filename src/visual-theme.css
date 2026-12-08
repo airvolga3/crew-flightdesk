@@ -348,6 +348,13 @@ dialog::backdrop { background: #081810bb; }
 .role-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .role-links .action { background: var(--paper); }
 .role-links small { display: block; color: var(--amber); }
+.live-weather-panel { margin-block: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--input); }
+.live-weather-panel .inline-actions { align-items: center; margin-bottom: 6px; }
+.live-weather-panel .action { min-height: 44px; align-content: center; }
+.live-weather-panel a:not(.action) { color: var(--teal); }
+.live-weather-panel code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.live-weather-status { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-block: 8px; }
+.live-weather-status dd { color: var(--muted); font-size: 13px; }
 
 .duty-preview, .duty-totals {
   display: grid;

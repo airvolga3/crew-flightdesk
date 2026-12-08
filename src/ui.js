@@ -1,6 +1,7 @@
 const view = { flightId: workspaceFlight?.id ?? 'DEMO707', get type() {
   return workspaceAssignment?.id === this.flightId ? workspaceAssignment.type : demoFlights[this.flightId].type;
-}, leg: 0, role: workspacePersonalRole ?? 'captain', phase: workspacePersonalRole === 'flightOffice' ? 'logistics' : workspaceReadOnly ? 'review' : 'briefing', tab: 'overview', mapScope: 'leg', point: null };
+}, leg: 0, role: workspacePersonalRole ?? 'captain', phase: workspacePersonalRole === 'flightOffice' ? 'logistics' : workspaceReadOnly ? 'review' : 'briefing',
+tab: initialCalendarParams.get('live-weather') === '1' ? 'weather' : 'overview', mapScope: 'leg', point: null };
 const sessions = new Map([[view.type, createState(view.type)]]);
 let state = sessions.get(view.type);
 seedArchivedCalendarJourneys(view.type, state);
@@ -163,7 +164,7 @@ function overview(model) {
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
   return replacementSection(model) + stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
     '<div class="quick-links briefing-quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
-    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button>' +
+    '<button class="action" data-tab="weather">Погода</button><button class="action" data-tab="documents">Документы рейса</button>' +
     '<button class="action" data-doc="contacts">Контакты рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
@@ -285,7 +286,9 @@ function renderContent(model) {
   const leg = legs[view.leg];
   const heading = view.tab === 'overview' ? 'Плечо ' + (view.leg + 1) + '. ' + leg.origin + ' → ' + leg.destination : tabs[view.tab];
   const old = model.old || (!model.dispatch && !model.device.online);
-  const body = { overview, route: mapSection, planner: plannerSection, weather: () => weatherReport(view.leg), documents: documentList,
+  const body = { overview, route: mapSection, planner: plannerSection,
+    weather: () => liveWeatherPanel() + '<button type="button" class="action" data-doc="notam">NOTAM и маршрутный бюллетень</button>' +
+      weatherReport(view.leg), documents: documentList,
     changes: () => replacementSection(model) + stationChangeSection(model) + changeLog(model) };
   byId('content').innerHTML = '<div class="content-heading"><div><h2>' + heading + '</h2><p class="hint">Пакет выпустил ЦУП в ' +
     model.pack.at + ' UTC</p></div>' + tag('Пакет ' + ver(model.pack.number), old ? 'warn' : 'neutral') + '</div>' +
@@ -294,6 +297,7 @@ function renderContent(model) {
   renderPlannerMap();
   const packLink = byId('download-package');
   if (packLink) makeDownload(packLink, model, model.pack.docs);
+  if (view.tab === 'weather') refreshVisibleWeather();
 }
 
 function groundStatus(model) {
@@ -475,7 +479,8 @@ function renderDocument(id, options) {
     exportedMap(view.leg) + '" alt="Учебная карта плеча">' : '';
   byId('document-detail').innerHTML = tag('Учебный документ · ' + doc.short, 'neutral') + '<h2 id="document-title">' +
     doc.title + '</h2>' + docMetadata(doc, model.pack, view.leg) + note + routeImage +
-    '<div class="document-body">' + documentBody(doc, model.pack, view.leg, options) + '</div>' +
+    '<div class="document-body">' + (id === 'weather' ? liveWeatherPanel() : id === 'notam' ? liveNotamPanel() : '') +
+    documentBody(doc, model.pack, view.leg, options) + '</div>' +
     (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
   byId('document-dialog').toggleAttribute('data-contact-directory', id === 'contacts');
@@ -488,6 +493,7 @@ function openDocument(id, station, service) {
   renderDocument(id, { station });
   const dialog = byId('document-dialog');
   dialog.showModal();
+  if (id === 'weather') refreshVisibleWeather();
   if (station && service) {
     const contact = dialog.querySelector('.crew-contact-station[open] [data-contact-service="' + service + '"]');
     contact?.focus();

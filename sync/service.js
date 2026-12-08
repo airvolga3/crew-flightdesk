@@ -147,6 +147,7 @@ function createSyncService(store, objects) {
       } });
     }
     if (url.pathname === '/health' && request.method === 'GET') return json({ ready: true });
+    if (url.pathname === '/v1/weather/sample' && request.method === 'GET') return json(await weatherSampleFeed());
     if (url.pathname === '/' && request.method === 'GET') {
       return new Response('Crew Flightdesk · сервер учебных комнат', {
         headers: { ...headers, 'Content-Type': 'text/plain; charset=utf-8' },
