@@ -69,9 +69,11 @@ function assignedMemberLabel(type, member) {
 }
 const stationRoles = { maintenance: 'Техслужба', fueler: 'Служба заправки' };
 const isStationRole = role => Object.hasOwn(stationRoles, role);
+const planningRoles = { ground: 'ЦУП', flightOffice: 'Штаб лётной службы' };
+const isPlanningRole = role => Object.hasOwn(planningRoles, role);
 
 function memberLabel(type, role) {
-  if (role === 'ground') return 'ЦУП';
+  if (isPlanningRole(role)) return planningRoles[role];
   if (isStationRole(role)) return stationRoles[role];
   const member = members(type).find(entry => entry.id === role);
   if (member) return assignedMemberLabel(type, member);

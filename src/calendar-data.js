@@ -169,6 +169,7 @@ function filterCalendar({ date, number, type, status, international, person } = 
 function canOpenCalendarFlight(flight, actor) {
   if (!actor) return true;
   if (actor.room) return actor.room === flight.id;
+  if (isPlanningRole(actor.role)) return true;
   return Boolean(actor.role && actor.name && flight.crew[actor.role] === actor.name);
 }
 

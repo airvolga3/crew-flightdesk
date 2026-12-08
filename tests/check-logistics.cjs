@@ -20,6 +20,9 @@ assert.ok(events.some(event => event.id === 'transit-meal-1'));
 assert.ok(canOpenCalendarFlight(international, { role: 'radio', name: 'Марина Белова' }));
 assert.ok(canOpenCalendarFlight(international, { role: 'tech1', name: 'Кирилл Туманов' }));
 assert.ok(!canOpenCalendarFlight(international, { role: 'captain', name: 'Андрей Ветров' }));
+assert.ok(calendarFlights.every(flight => canOpenCalendarFlight(flight, { role: 'ground' })));
+assert.ok(calendarFlights.every(flight => canOpenCalendarFlight(flight, { role: 'flightOffice' })));
+assert.ok(!canOpenCalendarFlight(international, { role: 'ground', room: 'DEMO747' }));
 for (const flight of calendarFlights) {
   const steps = crewLogisticsPlan(flight).groups.flatMap(group => group.events);
   assert.equal(new Set(steps.map(event => event.id)).size, steps.length);

@@ -45,18 +45,20 @@ function calendarFlightRow(flight) {
 }
 
 function renderCalendarList() {
-  document.getElementById('calendar-person').disabled = Boolean(calendarActor);
-  document.getElementById('calendar-person').closest('label').hidden = Boolean(calendarActor);
+  const personal = Boolean(calendarActor && (calendarActor.room || !isPlanningRole(calendarActor.role)));
+  document.getElementById('calendar-person').disabled = personal;
+  document.getElementById('calendar-person').closest('label').hidden = personal;
   const filters = calendarSearch();
   const day = filters.date;
   const assigned = calendarScheduledFlights();
   const flights = filterCalendar(filters, assigned);
   const monthFlights = filterCalendar({ ...filters, date: '' }, assigned);
   const featured = assigned.filter(flight => flight.featured);
-  const title = calendarActor?.name ? 'Мой график' : 'Календарь рейсов';
+  const title = personal ? 'Мой график' : 'Календарь рейсов';
   document.getElementById('calendar-title').textContent = title;
   document.title = title + ' · Crew Flightdesk';
-  document.getElementById('calendar-scope').textContent = calendarActor?.name ? calendarActor.label + ' · ' + calendarActor.name : 'Все учебные назначения на январь 2027';
+  document.getElementById('calendar-scope').textContent = personal ? calendarActor.label + ' · ' + calendarActor.name :
+    (calendarActor ? planningRoles[calendarActor.role] + ' · ' : '') + 'Все учебные назначения на январь 2027';
   document.getElementById('calendar-role-change').hidden = Boolean(teamSession || calendarActor?.room);
   document.getElementById('calendar-denied').hidden = !calendarRouteDenied;
   calendarPage.querySelector('[data-calendar-workspace]').hidden = calendarRouteDenied;
@@ -78,7 +80,7 @@ function renderCalendarList() {
 }
 
 function activeCalendarActor() {
-  if (!teamSession && view.role === 'ground') return null;
+  if (!teamSession && isPlanningRole(view.role)) return { role: view.role, name: planningRoles[view.role] };
   const assignment = flightForType(view.type);
   const member = members(view.type).find(item => item.id === view.role);
   return {

@@ -8,7 +8,7 @@ let teamTimer = null;
 let soloView = null;
 let teamConnecting = false;
 
-function teamCanWrite() { return !workspaceReadOnly && (!teamSession || (teamSession.connected && !teamSession.sending)); }
+function teamCanWrite() { return !workspaceReadOnly && view.role !== 'flightOffice' && (!teamSession || (teamSession.connected && !teamSession.sending)); }
 
 function renderTeamStatus() {
   const panel = byId('station-connection') ?? byId('team-status');
@@ -322,6 +322,7 @@ function restoreTeamSession() {
     catch (error) { teamDialogBody(); byId('team-dialog').showModal(); teamMessage(error.message); }
     return;
   }
+  if (view.role === 'flightOffice') return;
   try {
     const previous = JSON.parse(sessionStorage.getItem(teamStorageKey));
     if (previous?.id && previous?.token) void connectTeam(previous, true);

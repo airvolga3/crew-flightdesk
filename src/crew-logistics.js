@@ -127,3 +127,8 @@ function crewLogisticsPane(model) {
         '</div><div><strong>' + item.label + '</strong><p>' + item.location + '</p><p class="hint">' + item.detail + '</p></div></li>').join('') +
       '</ol></section>').join('');
 }
+
+function crewLogisticsSidebar() {
+  return '<section class="side-panel flight-summary"><h2>' + memberLabel(view.type, view.role) +
+    '</h2><p class="hint">' + flightLabel(view.flightId) + ' · ' + fleet[view.type].type + '</p></section>';
+}

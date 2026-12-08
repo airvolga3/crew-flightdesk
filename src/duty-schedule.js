@@ -197,8 +197,9 @@ function dutyPane(model) {
           (actual ? '<small class="duty-actual">Факт ' + actual + '</small>' : '') +
           dutyCheckControls(type, row, own, showTeam) + '</div></li>';
       }).join('') + '</ol></section>').join('') +
-    '<div class="inline-actions duty-actions"><button type="button" class="action" data-phase="airborne">' + (workspaceReadOnly ? 'Открыть бортжурнал' : 'Внести фактические времена') + '</button>' +
-    '<button type="button" class="action" data-phase="review">Открыть итоги рейса</button>' +
+    '<div class="inline-actions duty-actions">' + (view.role === 'flightOffice' ? '' :
+      '<button type="button" class="action" data-phase="airborne">' + (workspaceReadOnly ? 'Открыть бортжурнал' : 'Внести фактические времена') + '</button>' +
+      '<button type="button" class="action" data-phase="review">Открыть итоги рейса</button>') +
     '<button type="button" class="action" data-doc="contacts">Служебные контакты</button></div>';
 }
 
