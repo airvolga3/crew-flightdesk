@@ -1,19 +1,36 @@
 const crewBaseAirport = { id: 'Д-БЗ', name: 'База экипажа', zone: 'Europe/Moscow' };
 const crewHotelName = station => 'Гостиница «Экипаж · ' + station.name + '»';
 const crewContactServices = {
-  handling: ['Хендлинг', 'Руководитель смены · встреча борта, перрон и наземное обслуживание'],
-  airport: ['Аэропортовая служба', 'Дежурный аэропорта · терминал, стоянка и служебные входы'],
-  security: ['Служба авиационной безопасности', 'Пропуска экипажа и проход в контролируемую зону'],
-  medical: ['Медпункт аэропорта', 'Дежурная медицинская служба терминала'],
-  cargo: ['Карго-терминал', 'Грузовая смена · приём, выдача, склад и документы'],
-  agent: ['Представитель авиакомпании / агент', 'Координация рейса на станции и связь с местными службами'],
-  fuel: ['Топливозаправочная служба', 'Дежурный координатор заправки'],
-  catering: ['Служба питания', 'Заказ ланч-боксов, питьевой воды и доставка на борт'],
-  hotel: ['Гостиница', 'Стойка регистрации · размещение, питание и ранний выезд'],
-  transfer: ['Трансфер', 'Диспетчер транспорта · машина, водитель и точка встречи'],
-  border: ['Пограничная служба', 'Порядок прохождения контроля экипажем'],
-  customs: ['Таможенная служба', 'Документы экипажа и координация оформления груза'],
+  handling: ['Хендлинг', 'Руководитель смены · встреча борта, перрон и наземное обслуживание', 'Диспетчер перрона хендлинга'],
+  airport: ['Аэропортовая служба', 'Дежурный аэропорта · терминал, стоянка и служебные входы', 'Диспетчер терминала'],
+  security: ['Служба авиационной безопасности', 'Пропуска экипажа и проход в контролируемую зону', 'Начальник смены авиационной безопасности'],
+  medical: ['Медпункт аэропорта', 'Дежурная медицинская служба терминала', 'Старший медработник смены'],
+  cargo: ['Карго-терминал', 'Грузовая смена · приём, выдача, склад и документы', 'Диспетчер грузового склада'],
+  agent: ['Представитель авиакомпании / агент', 'Координация рейса на станции и связь с местными службами', 'Резервный представитель на станции'],
+  fuel: ['Топливозаправочная служба', 'Дежурный координатор заправки', 'Начальник смены заправки'],
+  catering: ['Служба питания', 'Заказ ланч-боксов, питьевой воды и доставка на борт', 'Старший смены кухни'],
+  hotel: ['Гостиница', 'Стойка регистрации · размещение, питание и ранний выезд', 'Дежурный администратор гостиницы'],
+  transfer: ['Трансфер', 'Диспетчер транспорта · машина, водитель и точка встречи', 'Дежурный координатор перевозчика'],
+  border: ['Пограничная служба', 'Порядок прохождения контроля экипажем', 'Начальник пограничной смены'],
+  customs: ['Таможенная служба', 'Документы экипажа и координация оформления груза', 'Старший таможенной смены'],
 };
+
+function demoContactPair(name, backupName, mailbox, index) {
+  // NANPA reserves 555-0100 through 555-0199 for fictional, non-working numbers.
+  const phone = number => '+1' + [202, 212, 312, 415, 617, 646, 650][Math.floor(number / 100)] +
+    '5550' + (100 + number % 100);
+  return {
+    name, phone: phone(index), email: mailbox + '@crew-demo.invalid',
+    backup: { name: backupName, phone: phone(index + 1), email: mailbox + '.backup@crew-demo.invalid' },
+  };
+}
+
+function crewContactLinks(contact, branch) {
+  const number = contact.phone.replace(/^(\+1)(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3 $4');
+  return '<span class="crew-contact-methods"><a class="crew-contact-call numeric" href="tel:' + contact.phone +
+    '" aria-label="' + branch + ' · позвонить ' + number + '">' + number + '</a>' +
+    '<a href="mailto:' + contact.email + '">' + contact.email + '</a></span>';
+}
 
 function crewContactStations(flight) {
   const stations = new Map();
@@ -32,15 +49,15 @@ function crewContactStations(flight) {
 
   const knownStations = [...Object.values(calendarAirports), ...Object.values(calendarLegacyStations), crewBaseAirport];
   return Array.from(stations.values(), station => {
-    const code = String(knownStations.findIndex(airport => airport.id === station.id) + 1).padStart(2, '0');
+    const stationIndex = knownStations.findIndex(airport => airport.id === station.id);
+    const code = String(stationIndex + 1).padStart(2, '0');
     const hotelPlanned = station.id === last.id || (flight.profile?.positioning && station.id === first.id);
-    const contacts = Object.entries(crewContactServices).flatMap(([id, [label, purpose]], index) => {
+    const contacts = Object.entries(crewContactServices).flatMap(([id, [label, purpose, backup]], index, services) => {
       if (!flight.international && (id === 'border' || id === 'customs')) return [];
       return [{
-        id, label, name: id === 'hotel' ? crewHotelName(station) : label + ' · ' + station.name,
+        id, label, ...demoContactPair(id === 'hotel' ? crewHotelName(station) : label, backup, id + '.' + code,
+          (stationIndex * services.length + index) * 2),
         purpose: purpose + (id === 'hotel' && !hotelPlanned ? '. При необходимости размещение подтверждает агент.' : ''),
-        extension: code + String(index + 1).padStart(2, '0'),
-        email: id + '.' + code + '@crew-demo.invalid',
       }];
     });
     return { ...station, contacts };
@@ -54,15 +71,16 @@ function crewContactDirectory(flight, { station: selected, expanded = false } = 
     const rows = station.contacts.map(contact => '<div class="crew-contact-entry" data-contact-service="' + contact.id +
       '" tabindex="-1"><dt>' + contact.label + '</dt><dd>' +
       (contact.id === 'hotel' ? '<span>' + contact.name + '</span>' : '') + '<span>' + contact.purpose + '</span>' +
-      '<span>Доб. <strong class="numeric">' + contact.extension + '</strong> · <a href="mailto:' + contact.email + '">' +
-      contact.email + '</a></span></dd></div>').join('');
+      '<span class="crew-contact-branch"><strong>Основной</strong>' + crewContactLinks(contact, 'Основной номер') + '</span>' +
+      '<span class="crew-contact-branch"><strong>Резервный</strong> · ' + contact.backup.name +
+      crewContactLinks(contact.backup, 'Резервный номер') + '</span></dd></div>').join('');
     return expanded ? '<section><h4>' + heading + '</h4><dl class="crew-contact-list">' + rows + '</dl></section>' :
       '<details class="crew-contact-station" data-contact-station="' + station.id + '"' +
       (station.id === (selected ?? sections[0].id) ? ' open' : '') + '><summary>' + heading +
       '</summary><dl class="crew-contact-list">' + rows + '</dl></details>';
   }).join('');
   return '<section aria-label="Контакты по станциям"><h3>Контакты по станциям</h3>' +
-    '<p class="hint">Учебные внутренние номера и адреса .invalid. Если служба недоступна, обратитесь к агенту станции или дежурному ЦУП.</p>' +
+    '<p class="hint">Учебные номера демонстрируют запуск звонка. Если основной контакт не отвечает, выберите резервный. Затем обращайтесь к агенту станции или ЦУП.</p>' +
     contacts + '</section>';
 }
 

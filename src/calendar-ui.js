@@ -149,6 +149,7 @@ function updateCalendarUrl(screen, flightId) {
   const url = new URL(location.href);
   url.searchParams.delete('screen');
   url.searchParams.delete('flight');
+  url.searchParams.delete('notifications');
   if (screen) url.searchParams.set('screen', screen);
   if (flightId) url.searchParams.set('flight', flightId);
   return url;
@@ -221,6 +222,14 @@ document.addEventListener('click', event => {
 calendarForm.addEventListener('submit', event => event.preventDefault());
 calendarForm.addEventListener('input', () => { storeCalendarFilters(); renderCalendarList(); });
 
+function openCalendarFlight(id) {
+  const flight = calendarScheduledFlights().find(item => item.id === id);
+  if (!flight || !canOpenCalendarFlight(flight, calendarActor)) return;
+  previousCalendarFlight = id;
+  if (teamSession && id === view.flightId) returnToCalendarWorkspace();
+  else location.assign(updateCalendarUrl(null, id).href);
+}
+
 calendarPage.addEventListener('click', event => {
   const node = event.target.closest('button');
   if (!node) return;
@@ -238,16 +247,7 @@ calendarPage.addEventListener('click', event => {
     storeCalendarFilters();
     renderCalendarList();
   }
-  if (calendarFlight) {
-    const flight = calendarScheduledFlights().find(item => item.id === calendarFlight);
-    if (!flight || !canOpenCalendarFlight(flight, calendarActor)) return;
-    previousCalendarFlight = calendarFlight;
-    if (teamSession && flight.id === view.flightId) {
-      returnToCalendarWorkspace();
-    } else {
-      location.assign(updateCalendarUrl(null, flight.id).href);
-    }
-  }
+  if (calendarFlight) openCalendarFlight(calendarFlight);
   if (node.hasAttribute('data-calendar-workspace')) returnToCalendarWorkspace();
   if (node.hasAttribute('data-calendar-role-change') && !teamSession) {
     calendarSessionWrite(calendarSessionActorKey, null);
@@ -260,3 +260,4 @@ if (currentCalendarScreen || calendarRouteDenied) {
   restoreCalendarFilters();
   showCalendarList();
 }
+startCrewNotifications();

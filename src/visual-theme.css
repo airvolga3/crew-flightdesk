@@ -405,9 +405,21 @@ dialog::backdrop { background: #081810bb; }
 }
 .crew-contact-entry:focus { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 3px; }
 .crew-contact-entry dt { font-weight: 600; }
-.crew-contact-entry span { display: block; overflow-wrap: anywhere; }
+.crew-contact-entry span { overflow-wrap: anywhere; }
+.crew-contact-entry span:not(.crew-contact-methods) { display: block; }
+.crew-contact-branch { margin-top: 6px; }
+.crew-contact-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.crew-contact-call { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; white-space: nowrap; }
 .crew-contact-entry a, [data-contact-directory] .data-table a { color: var(--teal); }
 [data-contact-directory] .dialog-actions { position: sticky; bottom: -1px; padding-block: 8px; background: var(--paper); }
+.crew-notification-list { list-style: none; padding: 0; margin: 12px 0; }
+.crew-notification-list li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 4px 12px; border-top: 1px solid var(--line); padding-block: 8px;
+}
+.crew-notification-list .action, .crew-notification-settings .action { min-height: 44px; }
+.crew-notification-settings { border-top: 1px solid var(--line); padding-top: 12px; }
+.crew-notification-settings .inline-actions { margin-top: 8px; }
 @media (max-width: 580px) {
   .briefing-quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .crew-contact-entry { grid-template-columns: 1fr; }

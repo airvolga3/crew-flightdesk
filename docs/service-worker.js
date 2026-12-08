@@ -1,5 +1,5 @@
 const prefix = 'demo707-shell:' + new URL(self.registration.scope).pathname + ':';
-const name = prefix + '72d36b685d7099';
+const name = prefix + '7bc6ff03351b2b';
 const shell = ['./index.html','./manifest.webmanifest','./icon-192.png','./icon-512.png'];
 
 self.addEventListener('install', event => {
@@ -24,4 +24,26 @@ self.addEventListener('fetch', event => {
   } else {
     event.respondWith(caches.match(request).then(cached => cached || fetch(request)));
   }
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = windows.find(window => window.url.startsWith(self.registration.scope));
+    if (client) {
+      await client.focus();
+      client.postMessage({ type: 'crew-open-notifications' });
+    } else await self.clients.openWindow(new URL('./index.html?notifications=1', self.registration.scope).href);
+  })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'crew-test-watch' || !event.source?.url.startsWith(self.registration.scope)) return;
+  const ready = new Promise(resolve => setTimeout(resolve, 10000));
+  event.waitUntil(ready.then(() => self.registration.showNotification('Crew Flightdesk · тест', {
+    body: 'Проверка уведомлений на Apple Watch.',
+    icon: './icon-192.png',
+    tag: 'crew-flightdesk-watch-test',
+  })));
 });

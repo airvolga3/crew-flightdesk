@@ -711,9 +711,21 @@ dialog::backdrop { background: #081810bb; }
 }
 .crew-contact-entry:focus { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 3px; }
 .crew-contact-entry dt { font-weight: 600; }
-.crew-contact-entry span { display: block; overflow-wrap: anywhere; }
+.crew-contact-entry span { overflow-wrap: anywhere; }
+.crew-contact-entry span:not(.crew-contact-methods) { display: block; }
+.crew-contact-branch { margin-top: 6px; }
+.crew-contact-methods { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.crew-contact-call { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; white-space: nowrap; }
 .crew-contact-entry a, [data-contact-directory] .data-table a { color: var(--teal); }
 [data-contact-directory] .dialog-actions { position: sticky; bottom: -1px; padding-block: 8px; background: var(--paper); }
+.crew-notification-list { list-style: none; padding: 0; margin: 12px 0; }
+.crew-notification-list li {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 4px 12px; border-top: 1px solid var(--line); padding-block: 8px;
+}
+.crew-notification-list .action, .crew-notification-settings .action { min-height: 44px; }
+.crew-notification-settings { border-top: 1px solid var(--line); padding-top: 12px; }
+.crew-notification-settings .inline-actions { margin-top: 8px; }
 @media (max-width: 580px) {
   .briefing-quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .crew-contact-entry { grid-template-columns: 1fr; }
@@ -1322,7 +1334,7 @@ dialog::backdrop { background: #081810bb; }
   </div>
 </header>
 <main class="shell" id="app-shell">
-  <div class="training"><strong>Учебная демоверсия</strong><span id="workspace-status"></span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
+  <div class="training"><strong>Учебная демоверсия</strong><span id="workspace-status"></span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><button type="button" class="action" data-open-notifications>Уведомления</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
       <div class="flight-meta"><strong id="active-flight"></strong><span id="workspace-date"></span></div>
@@ -1359,7 +1371,7 @@ dialog::backdrop { background: #081810bb; }
   <section class="calendar-surface">
   <header class="calendar-header">
     <h1 id="calendar-title" tabindex="-1">Календарь рейсов</h1>
-    <div class="inline-actions"><button type="button" class="action" id="calendar-role-change" data-calendar-role-change>Сменить рабочее место</button>
+    <div class="inline-actions"><button type="button" class="action" data-open-notifications>Уведомления</button><button type="button" class="action" id="calendar-role-change" data-calendar-role-change>Сменить рабочее место</button>
       <button type="button" class="action" data-calendar-workspace>Вернуться к рейсу</button></div>
   </header>
   <div id="calendar-list-view">
@@ -1424,6 +1436,23 @@ dialog::backdrop { background: #081810bb; }
 <dialog id="team-dialog" aria-labelledby="team-title">
   <h2 id="team-title">Общий рейс экипажа и ЦУП</h2>
   <div class="team-body"></div><p id="team-feedback" class="hint" role="status"></p>
+  <form method="dialog" class="dialog-actions"><button class="action">Закрыть</button></form>
+</dialog>
+<dialog id="crew-notifications" class="doc-dialog" aria-labelledby="crew-notification-title">
+  <h2 id="crew-notification-title">Уведомления</h2>
+  <p class="hint">Назначения из учебного графика и изменения открытого рейса.</p>
+  <ul id="crew-notification-list" class="crew-notification-list"></ul>
+  <section class="crew-notification-settings" aria-labelledby="crew-device-heading">
+    <h3 id="crew-device-heading">Уведомления на устройстве</h3>
+    <p class="hint">На iPhone добавьте сайт на экран «Домой» и откройте с иконки. После разрешения отправим тестовое уведомление. При включённых уведомлениях Apple Watch оно может появиться на парных часах.</p>
+    <p class="hint">Общий рейс сообщает об изменениях, пока приложение открыто и получает обновления. Фоновая рассылка с сервера в демо ещё не подключена.</p>
+    <div class="inline-actions">
+      <button type="button" id="crew-notification-test" class="action">Включить и проверить</button>
+      <button type="button" id="crew-notification-watch" class="action" hidden>Тест для часов через 10 с</button>
+      <button type="button" id="crew-notification-off" class="action" hidden>Выключить в приложении</button>
+    </div>
+    <p id="crew-notification-feedback" class="hint" role="status"></p>
+  </section>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть</button></form>
 </dialog>
 <script>
@@ -2020,11 +2049,14 @@ function documentBody(doc, pack, legIndex, options) {
     case 'handling': return fields([['Станция',leg.destination],['Задача',leg.purpose],['Приём борта','DEMO HANDLING · координатор площадки'],['Дополнительные работы',legIndex ? 'Сверить оборудование выгрузки и готовность принимающей стороны.' : 'Сверить план заправки, состояние перрона и готовность к продолжению маршрута.'],['Экипаж','Сопровождение экипажа по заявке координатора.']]);
     case 'permits': return table(['Документ','Учебный идентификатор','Статус'],[['Разрешение на посадку','DEMO-PERMIT-' + (legIndex + 1),'Условный пример записи'],['Слот вылета','DEMO-DEP','План ' + leg.depart + ' UTC'],['Слот прилёта','DEMO-ARR','План ' + leg.arrive + ' UTC'],['Разрешения на пролёт','DEMO-OVF','Требуются данные оператора для рабочего рейса.']], 'Реестр разрешений и слотов');
     case 'contacts': return crewContactDirectory(crewLogisticsFlight(pack.type), options) +
-      table(['Служба','Учебный контакт','Назначение'], [
-        ['Дежурный ЦУП','OCC / канал ' + flightLabel(flight.id) + ' · доб. 1001<br><a href="mailto:occ@crew-demo.invalid">occ@crew-demo.invalid</a>', 'Координация рейса и помощь со связью на станции'],
-        ['Служба загрузки','LOAD / канал рейса','Ведомости и фактическая загрузка'],
-        ['Метеообеспечение','MET / канал рейса','Актуализация метеопакета'],
-      ], 'Общие контакты рейса') + communicationPlan(pack, legIndex);
+      table(['Служба','Основной','Резервный'], [
+        ['Дежурный ЦУП','Старший диспетчер ЦУП','occ'],
+        ['Служба загрузки','Начальник смены загрузки','load'],
+        ['Метеообеспечение','Дежурный метеоролог службы','met'],
+      ].map(([name, backup, mailbox], index) => {
+        const contact = demoContactPair(name, backup, mailbox, 690 + index * 2);
+        return [name, crewContactLinks(contact, 'Основной номер'), backup + crewContactLinks(contact.backup, 'Резервный номер')];
+      }), 'Общие контакты рейса') + communicationPlan(pack, legIndex);
     case 'journey': return fields([['Плановый маршрут',endpoints],['Фактическое время от колодок / взлёта','Ожидается после выполнения'],['Фактическое время посадки / на колодках','Ожидается после выполнения'],['Остаток топлива по прибытии','Ожидается после выполнения'],['Отклонения и замечания','Поле для записи по результатам плеча']]);
     default: throw new Error('Unrecognized demo document: ' + doc.id);
   }
@@ -6165,19 +6197,36 @@ function dutyReport(plan, type) {
 const crewBaseAirport = { id: 'Д-БЗ', name: 'База экипажа', zone: 'Europe/Moscow' };
 const crewHotelName = station => 'Гостиница «Экипаж · ' + station.name + '»';
 const crewContactServices = {
-  handling: ['Хендлинг', 'Руководитель смены · встреча борта, перрон и наземное обслуживание'],
-  airport: ['Аэропортовая служба', 'Дежурный аэропорта · терминал, стоянка и служебные входы'],
-  security: ['Служба авиационной безопасности', 'Пропуска экипажа и проход в контролируемую зону'],
-  medical: ['Медпункт аэропорта', 'Дежурная медицинская служба терминала'],
-  cargo: ['Карго-терминал', 'Грузовая смена · приём, выдача, склад и документы'],
-  agent: ['Представитель авиакомпании / агент', 'Координация рейса на станции и связь с местными службами'],
-  fuel: ['Топливозаправочная служба', 'Дежурный координатор заправки'],
-  catering: ['Служба питания', 'Заказ ланч-боксов, питьевой воды и доставка на борт'],
-  hotel: ['Гостиница', 'Стойка регистрации · размещение, питание и ранний выезд'],
-  transfer: ['Трансфер', 'Диспетчер транспорта · машина, водитель и точка встречи'],
-  border: ['Пограничная служба', 'Порядок прохождения контроля экипажем'],
-  customs: ['Таможенная служба', 'Документы экипажа и координация оформления груза'],
+  handling: ['Хендлинг', 'Руководитель смены · встреча борта, перрон и наземное обслуживание', 'Диспетчер перрона хендлинга'],
+  airport: ['Аэропортовая служба', 'Дежурный аэропорта · терминал, стоянка и служебные входы', 'Диспетчер терминала'],
+  security: ['Служба авиационной безопасности', 'Пропуска экипажа и проход в контролируемую зону', 'Начальник смены авиационной безопасности'],
+  medical: ['Медпункт аэропорта', 'Дежурная медицинская служба терминала', 'Старший медработник смены'],
+  cargo: ['Карго-терминал', 'Грузовая смена · приём, выдача, склад и документы', 'Диспетчер грузового склада'],
+  agent: ['Представитель авиакомпании / агент', 'Координация рейса на станции и связь с местными службами', 'Резервный представитель на станции'],
+  fuel: ['Топливозаправочная служба', 'Дежурный координатор заправки', 'Начальник смены заправки'],
+  catering: ['Служба питания', 'Заказ ланч-боксов, питьевой воды и доставка на борт', 'Старший смены кухни'],
+  hotel: ['Гостиница', 'Стойка регистрации · размещение, питание и ранний выезд', 'Дежурный администратор гостиницы'],
+  transfer: ['Трансфер', 'Диспетчер транспорта · машина, водитель и точка встречи', 'Дежурный координатор перевозчика'],
+  border: ['Пограничная служба', 'Порядок прохождения контроля экипажем', 'Начальник пограничной смены'],
+  customs: ['Таможенная служба', 'Документы экипажа и координация оформления груза', 'Старший таможенной смены'],
 };
+
+function demoContactPair(name, backupName, mailbox, index) {
+  // NANPA reserves 555-0100 through 555-0199 for fictional, non-working numbers.
+  const phone = number => '+1' + [202, 212, 312, 415, 617, 646, 650][Math.floor(number / 100)] +
+    '5550' + (100 + number % 100);
+  return {
+    name, phone: phone(index), email: mailbox + '@crew-demo.invalid',
+    backup: { name: backupName, phone: phone(index + 1), email: mailbox + '.backup@crew-demo.invalid' },
+  };
+}
+
+function crewContactLinks(contact, branch) {
+  const number = contact.phone.replace(/^(\+1)(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3 $4');
+  return '<span class="crew-contact-methods"><a class="crew-contact-call numeric" href="tel:' + contact.phone +
+    '" aria-label="' + branch + ' · позвонить ' + number + '">' + number + '</a>' +
+    '<a href="mailto:' + contact.email + '">' + contact.email + '</a></span>';
+}
 
 function crewContactStations(flight) {
   const stations = new Map();
@@ -6196,15 +6245,15 @@ function crewContactStations(flight) {
 
   const knownStations = [...Object.values(calendarAirports), ...Object.values(calendarLegacyStations), crewBaseAirport];
   return Array.from(stations.values(), station => {
-    const code = String(knownStations.findIndex(airport => airport.id === station.id) + 1).padStart(2, '0');
+    const stationIndex = knownStations.findIndex(airport => airport.id === station.id);
+    const code = String(stationIndex + 1).padStart(2, '0');
     const hotelPlanned = station.id === last.id || (flight.profile?.positioning && station.id === first.id);
-    const contacts = Object.entries(crewContactServices).flatMap(([id, [label, purpose]], index) => {
+    const contacts = Object.entries(crewContactServices).flatMap(([id, [label, purpose, backup]], index, services) => {
       if (!flight.international && (id === 'border' || id === 'customs')) return [];
       return [{
-        id, label, name: id === 'hotel' ? crewHotelName(station) : label + ' · ' + station.name,
+        id, label, ...demoContactPair(id === 'hotel' ? crewHotelName(station) : label, backup, id + '.' + code,
+          (stationIndex * services.length + index) * 2),
         purpose: purpose + (id === 'hotel' && !hotelPlanned ? '. При необходимости размещение подтверждает агент.' : ''),
-        extension: code + String(index + 1).padStart(2, '0'),
-        email: id + '.' + code + '@crew-demo.invalid',
       }];
     });
     return { ...station, contacts };
@@ -6218,15 +6267,16 @@ function crewContactDirectory(flight, { station: selected, expanded = false } = 
     const rows = station.contacts.map(contact => '<div class="crew-contact-entry" data-contact-service="' + contact.id +
       '" tabindex="-1"><dt>' + contact.label + '</dt><dd>' +
       (contact.id === 'hotel' ? '<span>' + contact.name + '</span>' : '') + '<span>' + contact.purpose + '</span>' +
-      '<span>Доб. <strong class="numeric">' + contact.extension + '</strong> · <a href="mailto:' + contact.email + '">' +
-      contact.email + '</a></span></dd></div>').join('');
+      '<span class="crew-contact-branch"><strong>Основной</strong>' + crewContactLinks(contact, 'Основной номер') + '</span>' +
+      '<span class="crew-contact-branch"><strong>Резервный</strong> · ' + contact.backup.name +
+      crewContactLinks(contact.backup, 'Резервный номер') + '</span></dd></div>').join('');
     return expanded ? '<section><h4>' + heading + '</h4><dl class="crew-contact-list">' + rows + '</dl></section>' :
       '<details class="crew-contact-station" data-contact-station="' + station.id + '"' +
       (station.id === (selected ?? sections[0].id) ? ' open' : '') + '><summary>' + heading +
       '</summary><dl class="crew-contact-list">' + rows + '</dl></details>';
   }).join('');
   return '<section aria-label="Контакты по станциям"><h3>Контакты по станциям</h3>' +
-    '<p class="hint">Учебные внутренние номера и адреса .invalid. Если служба недоступна, обратитесь к агенту станции или дежурному ЦУП.</p>' +
+    '<p class="hint">Учебные номера демонстрируют запуск звонка. Если основной контакт не отвечает, выберите резервный. Затем обращайтесь к агенту станции или ЦУП.</p>' +
     contacts + '</section>';
 }
 
@@ -8386,6 +8436,7 @@ function updateTeamView() {
 function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   if (teamSession !== session || snapshot.seq < session.seq) return;
   const changed = snapshot.seq !== session.seq || session.connected !== connected;
+  const previous = !force && !isStationRole(session.role) ? sharedFlight : null;
   session.seq = snapshot.seq;
   session.connected = connected;
   sharedFlight = snapshot.flight;
@@ -8395,6 +8446,7 @@ function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   }
   if (changed || force) updateTeamView();
   else renderTeamStatus();
+  if (changed && connected) announceCrewNotifications(crewIncomingNotifications(view.flightId, previous, sharedFlight));
 }
 
 function enterTeam(connection, snapshot, connected = true) {
@@ -9707,6 +9759,169 @@ try { setAppearance(localStorage.getItem(appearanceKey)); } catch { /* Default a
 render();
 void startCrewStorage().then(restoreTeamSession);
 
+function crewAssignmentNotifications(flights, actor) {
+  if (!actor || isPlanningRole(actor.role) || isStationRole(actor.role)) return [];
+  return flights.filter(flight => flight.status !== 'completed' && canOpenCalendarFlight(flight, actor)).map(flight => ({
+    flight: flight.id, title: 'Назначение на рейс',
+    detail: flight.date.split('-').reverse().join('.') + ' · ' + flight.legs[0].origin.name +
+      ' → ' + flight.legs.at(-1).destination.name + ' · явка ' + calendarUtcTime(flight.report) + ' UTC',
+  }));
+}
+
+function crewFlightNotifications(flight, { briefing, decisions }) {
+  const packages = briefing.versions.flatMap((history, leg) => history.slice(1).map(pack => ({
+    id: 'pack:' + leg + ':' + pack.number, flight, leg, title: pack.reason,
+    detail: 'Плечо ' + (leg + 1) + ' · ' + pack.at + ' UTC · пакет v' + pack.number + '. ' + pack.detail,
+  })));
+  const assignments = decisions.flatMap(({ assignment }, leg) => assignment ? [{
+    id: 'pfpm:' + leg + ':' + assignment.revision, flight, leg, title: 'Обновлено распределение PF/PM',
+    detail: 'Плечо ' + (leg + 1) + ' · редакция ' + assignment.revision + ' · ' + assignment.at.slice(11, 16) + ' UTC',
+  }] : []);
+  return [...packages, ...assignments];
+}
+
+function crewIncomingNotifications(flight, previous, next) {
+  if (!previous) return [];
+  const known = new Set(crewFlightNotifications(flight, previous).map(item => item.id));
+  return crewFlightNotifications(flight, next).filter(item => !known.has(item.id));
+}
+
+function renderCrewNotifications() {
+  const actor = currentCalendarScreen && calendarActor ? calendarActor : activeCalendarActor();
+  const flights = teamSession ? [calendarRoomRecord()] : calendarFlights;
+  const changes = calendarRouteDenied || actor.role !== view.role || view.role === 'flightOffice' || isStationRole(view.role) ? [] :
+    crewFlightNotifications(view.flightId, { briefing: activeBriefing(), decisions: decisionsFor(view.type) });
+  const list = [...changes.reverse(), ...crewAssignmentNotifications(flights, actor)];
+  byId('crew-notification-list').innerHTML = list.length ? list.map(item =>
+    '<li><div><strong>' + escapeText(item.title) + ' · ' + flightLabel(item.flight) +
+    '</strong><p class="hint">' + escapeText(item.detail) + '</p></div>' +
+    '<button type="button" class="action" data-notice-flight="' + item.flight + '"' +
+    (item.leg === undefined ? '' : ' data-notice-leg="' + item.leg + '"') + '>Открыть рейс</button></li>').join('') :
+    '<li class="hint">Для этого рабочего места пока нет учебных сообщений.</li>';
+}
+
+const crewNotificationSetting = 'crew-flightdesk-device-notifications';
+let unreadCrewUpdates = 0;
+
+function setUnreadCrewUpdates(count) {
+  unreadCrewUpdates = count;
+  document.querySelectorAll('[data-open-notifications]').forEach(button => {
+    button.textContent = 'Уведомления' + (count ? ' · ' + (count > 99 ? '99+' : count) : '');
+  });
+}
+
+function crewDeviceNotificationsEnabled() {
+  try { return localStorage.getItem(crewNotificationSetting) === 'on'; } catch { return false; }
+}
+
+async function crewNotificationRegistration() {
+  const worker = await navigator.serviceWorker.getRegistration();
+  if (!worker?.active) throw new Error('Веб-приложение ещё устанавливается. Откройте его снова и повторите проверку.');
+  return worker;
+}
+
+async function showCrewDeviceNotification(title, body) {
+  const worker = await crewNotificationRegistration();
+  await worker.showNotification(title, { body, icon: './icon-192.png', tag: 'crew-flightdesk-update' });
+}
+
+function announceCrewNotifications(changes) {
+  if (!changes.length) return;
+  if (byId('crew-notifications').open) renderCrewNotifications();
+  else setUnreadCrewUpdates(unreadCrewUpdates + changes.length);
+  byId('feedback').textContent = 'Получено обновление рейса. Откройте «Уведомления».';
+  if (crewDeviceNotificationsEnabled() && window.Notification?.permission === 'granted') {
+    void showCrewDeviceNotification('Crew Flightdesk', 'Обновились данные рейса. Откройте «Уведомления».').catch(() => {});
+  }
+}
+
+function openCrewNotifications() {
+  const dialog = byId('crew-notifications');
+  setUnreadCrewUpdates(0);
+  renderCrewNotifications();
+  renderCrewNotificationControls();
+  if (!dialog.open) dialog.showModal();
+}
+
+function renderCrewNotificationControls() {
+  const enabled = crewDeviceNotificationsEnabled();
+  byId('crew-notification-off').hidden = !enabled;
+  byId('crew-notification-watch').hidden = !enabled || window.Notification?.permission !== 'granted';
+}
+
+async function testCrewDeviceNotification() {
+  const feedback = byId('crew-notification-feedback');
+  if (!window.Notification || !navigator.serviceWorker || !window.ServiceWorkerRegistration?.prototype.showNotification) {
+    feedback.textContent = 'На iPhone добавьте сайт на экран «Домой» и откройте его с иконки. В этом браузере системные уведомления сейчас недоступны.';
+    return;
+  }
+  const button = byId('crew-notification-test');
+  button.disabled = true;
+  try {
+    const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+    if (permission !== 'granted') {
+      feedback.textContent = 'Уведомления пока не разрешены. Проверьте настройки уведомлений для этого приложения.';
+      return;
+    }
+    await showCrewDeviceNotification('Crew Flightdesk · тест', 'Проверка уведомлений. Нажмите, чтобы открыть сообщения.');
+    try { localStorage.setItem(crewNotificationSetting, 'on'); } catch { /* The explicit test still works. */ }
+    renderCrewNotificationControls();
+    feedback.textContent = 'Тестовое уведомление передано системе.';
+  } catch (error) {
+    feedback.textContent = error.message || 'Не удалось показать системное уведомление.';
+  } finally { button.disabled = false; }
+}
+
+async function testCrewWatchNotification() {
+  const feedback = byId('crew-notification-feedback');
+  try {
+    if (window.Notification?.permission !== 'granted') throw new Error('Сначала разрешите системные уведомления.');
+    const registration = await crewNotificationRegistration();
+    registration.active.postMessage({ type: 'crew-test-watch' });
+    feedback.textContent = 'Заблокируйте iPhone в течение 10 секунд. Часы должны быть на руке и разблокированы.';
+  } catch (error) {
+    feedback.textContent = error.message || 'Не удалось запланировать тест для часов.';
+  }
+}
+
+function startCrewNotifications() {
+  document.querySelectorAll('[data-open-notifications]').forEach(button => button.addEventListener('click', openCrewNotifications));
+  byId('crew-notification-test').addEventListener('click', testCrewDeviceNotification);
+  byId('crew-notification-watch').addEventListener('click', testCrewWatchNotification);
+  byId('crew-notification-off').addEventListener('click', () => {
+    try { localStorage.removeItem(crewNotificationSetting); }
+    catch { byId('crew-notification-feedback').textContent = 'Настройку устройства не удалось сохранить.'; return; }
+    renderCrewNotificationControls();
+    byId('crew-notification-test').focus();
+    byId('crew-notification-feedback').textContent = 'Системные уведомления приложения выключены.';
+  });
+  byId('crew-notification-list').addEventListener('click', event => {
+    const button = event.target.closest('[data-notice-flight]');
+    if (!button) return;
+    const { noticeFlight, noticeLeg } = button.dataset;
+    byId('crew-notifications').close();
+    if (noticeFlight === view.flightId && !calendarRouteDenied) {
+      if (noticeLeg !== undefined) {
+        Object.assign(view, { leg: Number(noticeLeg), phase: 'briefing', tab: 'overview', point: null });
+        resetPlannerView();
+        render();
+      }
+      if (currentCalendarScreen) returnToCalendarWorkspace();
+    } else {
+      if (!currentCalendarScreen) rememberCalendarActor();
+      openCalendarFlight(noticeFlight);
+    }
+  });
+  document.addEventListener('team-session-change', () => {
+    setUnreadCrewUpdates(0);
+    if (byId('crew-notifications').open) renderCrewNotifications();
+  });
+  navigator.serviceWorker?.addEventListener('message', event => {
+    if (event.data?.type === 'crew-open-notifications') openCrewNotifications();
+  });
+  if (initialCalendarParams.has('notifications')) openCrewNotifications();
+}
+
 const calendarPage = document.getElementById('calendar-page');
 const calendarForm = document.getElementById('calendar-filters');
 const calendarDateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' });
@@ -9858,6 +10073,7 @@ function updateCalendarUrl(screen, flightId) {
   const url = new URL(location.href);
   url.searchParams.delete('screen');
   url.searchParams.delete('flight');
+  url.searchParams.delete('notifications');
   if (screen) url.searchParams.set('screen', screen);
   if (flightId) url.searchParams.set('flight', flightId);
   return url;
@@ -9930,6 +10146,14 @@ document.addEventListener('click', event => {
 calendarForm.addEventListener('submit', event => event.preventDefault());
 calendarForm.addEventListener('input', () => { storeCalendarFilters(); renderCalendarList(); });
 
+function openCalendarFlight(id) {
+  const flight = calendarScheduledFlights().find(item => item.id === id);
+  if (!flight || !canOpenCalendarFlight(flight, calendarActor)) return;
+  previousCalendarFlight = id;
+  if (teamSession && id === view.flightId) returnToCalendarWorkspace();
+  else location.assign(updateCalendarUrl(null, id).href);
+}
+
 calendarPage.addEventListener('click', event => {
   const node = event.target.closest('button');
   if (!node) return;
@@ -9947,16 +10171,7 @@ calendarPage.addEventListener('click', event => {
     storeCalendarFilters();
     renderCalendarList();
   }
-  if (calendarFlight) {
-    const flight = calendarScheduledFlights().find(item => item.id === calendarFlight);
-    if (!flight || !canOpenCalendarFlight(flight, calendarActor)) return;
-    previousCalendarFlight = calendarFlight;
-    if (teamSession && flight.id === view.flightId) {
-      returnToCalendarWorkspace();
-    } else {
-      location.assign(updateCalendarUrl(null, flight.id).href);
-    }
-  }
+  if (calendarFlight) openCalendarFlight(calendarFlight);
   if (node.hasAttribute('data-calendar-workspace')) returnToCalendarWorkspace();
   if (node.hasAttribute('data-calendar-role-change') && !teamSession) {
     calendarSessionWrite(calendarSessionActorKey, null);
@@ -9969,6 +10184,7 @@ if (currentCalendarScreen || calendarRouteDenied) {
   restoreCalendarFilters();
   showCalendarList();
 }
+startCrewNotifications();
 
 const fullMapDialog = byId('full-map-dialog');
 const fullMapCanvas = byId('full-map-canvas');

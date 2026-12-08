@@ -202,11 +202,14 @@ function documentBody(doc, pack, legIndex, options) {
     case 'handling': return fields([['Станция',leg.destination],['Задача',leg.purpose],['Приём борта','DEMO HANDLING · координатор площадки'],['Дополнительные работы',legIndex ? 'Сверить оборудование выгрузки и готовность принимающей стороны.' : 'Сверить план заправки, состояние перрона и готовность к продолжению маршрута.'],['Экипаж','Сопровождение экипажа по заявке координатора.']]);
     case 'permits': return table(['Документ','Учебный идентификатор','Статус'],[['Разрешение на посадку','DEMO-PERMIT-' + (legIndex + 1),'Условный пример записи'],['Слот вылета','DEMO-DEP','План ' + leg.depart + ' UTC'],['Слот прилёта','DEMO-ARR','План ' + leg.arrive + ' UTC'],['Разрешения на пролёт','DEMO-OVF','Требуются данные оператора для рабочего рейса.']], 'Реестр разрешений и слотов');
     case 'contacts': return crewContactDirectory(crewLogisticsFlight(pack.type), options) +
-      table(['Служба','Учебный контакт','Назначение'], [
-        ['Дежурный ЦУП','OCC / канал ' + flightLabel(flight.id) + ' · доб. 1001<br><a href="mailto:occ@crew-demo.invalid">occ@crew-demo.invalid</a>', 'Координация рейса и помощь со связью на станции'],
-        ['Служба загрузки','LOAD / канал рейса','Ведомости и фактическая загрузка'],
-        ['Метеообеспечение','MET / канал рейса','Актуализация метеопакета'],
-      ], 'Общие контакты рейса') + communicationPlan(pack, legIndex);
+      table(['Служба','Основной','Резервный'], [
+        ['Дежурный ЦУП','Старший диспетчер ЦУП','occ'],
+        ['Служба загрузки','Начальник смены загрузки','load'],
+        ['Метеообеспечение','Дежурный метеоролог службы','met'],
+      ].map(([name, backup, mailbox], index) => {
+        const contact = demoContactPair(name, backup, mailbox, 690 + index * 2);
+        return [name, crewContactLinks(contact, 'Основной номер'), backup + crewContactLinks(contact.backup, 'Резервный номер')];
+      }), 'Общие контакты рейса') + communicationPlan(pack, legIndex);
     case 'journey': return fields([['Плановый маршрут',endpoints],['Фактическое время от колодок / взлёта','Ожидается после выполнения'],['Фактическое время посадки / на колодках','Ожидается после выполнения'],['Остаток топлива по прибытии','Ожидается после выполнения'],['Отклонения и замечания','Поле для записи по результатам плеча']]);
     default: throw new Error('Unrecognized demo document: ' + doc.id);
   }

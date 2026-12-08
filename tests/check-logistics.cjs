@@ -2,9 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const code = ['flight-data.js', 'calendar-data.js', 'crew-logistics.js']
+const code = ['flight-data.js', 'calendar-data.js', 'crew-logistics.js', 'crew-notifications.js']
   .map(file => fs.readFileSync('src/' + file, 'utf8')).join('\n');
-vm.runInNewContext(code + `
+vm.runInNewContext(code + String.raw`
 const international = calendarFlights.find(flight => flight.id === 'DEMO125');
 const plan = crewLogisticsPlan(international);
 const events = plan.groups.flatMap(group => group.events);
@@ -37,7 +37,14 @@ for (const flight of calendarFlights) {
       assert.ok(station, flight.id + ' ' + airport.name);
       for (const service of ['handling', 'airport', 'security', 'cargo', 'agent', 'hotel', 'transfer']) {
         const contact = station.contacts.find(contact => contact.id === service);
-        assert.ok(contact?.extension && contact.email.endsWith('.invalid'), airport.name + ' ' + service);
+        assert.ok(contact?.phone && contact.email.endsWith('.invalid'), airport.name + ' ' + service);
+      }
+      for (const contact of station.contacts) {
+        assert.match(contact.phone, /^\+1\d{3}55501\d{2}$/);
+        assert.match(contact.backup.phone, /^\+1\d{3}55501\d{2}$/);
+        assert.notEqual(contact.phone, contact.backup.phone);
+        assert.notEqual(contact.email, contact.backup.email);
+        assert.ok(contact.backup.name);
       }
     }
   }
@@ -55,5 +62,21 @@ assert.ok(contactStations.find(station => station.name === 'Каспийский
 assert.ok(contactStations.find(station => station.name === 'Долинный').roles.includes('Запасной'));
 assert.match(crewContactDirectory(international, { station: 'Д-КС' }), /data-contact-station="Д-КС" open/);
 assert.match(crewContactDirectory(international, { expanded: true }), /Служба авиационной безопасности/);
+assert.match(crewContactDirectory(international), /href="tel:\+1\d{3}55501\d{2}"/);
+const captain = { role: 'captain', name: 'Сергей Кедров' };
+const assignments = crewAssignmentNotifications(calendarFlights, captain);
+assert.ok(assignments.some(item => item.flight === 'DEMO125'));
+assert.ok(assignments.every(item => calendarFlights.find(flight => flight.id === item.flight).crew.captain === captain.name));
+assert.ok(assignments.every(item => calendarFlights.find(flight => flight.id === item.flight).status !== 'completed'));
+assert.ok(crewAssignmentNotifications(calendarFlights, { ...captain, room: 'DEMO125' }).every(item => item.flight === 'DEMO125'));
+const before = { briefing: { versions: [[{ number: 1 }], [{ number: 1 }]] }, decisions: [] };
+const revised = {
+  briefing: { versions: [[{ number: 1 }, { number: 2, at: '07:00', reason: 'Учебное изменение', detail: 'Перенос' }], [{ number: 1 }]] },
+  decisions: [{ assignment: { revision: 1, at: '2027-01-18T07:01:00Z' } }],
+};
+assert.equal(crewIncomingNotifications('DEMO125', null, revised).length, 0);
+const changes = crewIncomingNotifications('DEMO125', before, revised);
+assert.deepEqual(changes.map(item => item.title), ['Учебное изменение', 'Обновлено распределение PF/PM']);
+assert.equal(crewIncomingNotifications('DEMO125', revised, revised).length, 0);
 `, { assert });
 console.log('PASS: 32 crew itineraries and station directories, alternates, airport services and event contacts');

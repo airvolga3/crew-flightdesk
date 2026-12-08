@@ -229,7 +229,7 @@ dialog form { margin-top: 18px; }
   </div>
 </header>
 <main class="shell" id="app-shell">
-  <div class="training"><strong>Учебная демоверсия</strong><span id="workspace-status"></span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
+  <div class="training"><strong>Учебная демоверсия</strong><span id="workspace-status"></span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><button type="button" class="action" data-open-notifications>Уведомления</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
       <div class="flight-meta"><strong id="active-flight"></strong><span id="workspace-date"></span></div>
@@ -266,7 +266,7 @@ dialog form { margin-top: 18px; }
   <section class="calendar-surface">
   <header class="calendar-header">
     <h1 id="calendar-title" tabindex="-1">Календарь рейсов</h1>
-    <div class="inline-actions"><button type="button" class="action" id="calendar-role-change" data-calendar-role-change>Сменить рабочее место</button>
+    <div class="inline-actions"><button type="button" class="action" data-open-notifications>Уведомления</button><button type="button" class="action" id="calendar-role-change" data-calendar-role-change>Сменить рабочее место</button>
       <button type="button" class="action" data-calendar-workspace>Вернуться к рейсу</button></div>
   </header>
   <div id="calendar-list-view">
@@ -331,6 +331,23 @@ dialog form { margin-top: 18px; }
 <dialog id="team-dialog" aria-labelledby="team-title">
   <h2 id="team-title">Общий рейс экипажа и ЦУП</h2>
   <div class="team-body"></div><p id="team-feedback" class="hint" role="status"></p>
+  <form method="dialog" class="dialog-actions"><button class="action">Закрыть</button></form>
+</dialog>
+<dialog id="crew-notifications" class="doc-dialog" aria-labelledby="crew-notification-title">
+  <h2 id="crew-notification-title">Уведомления</h2>
+  <p class="hint">Назначения из учебного графика и изменения открытого рейса.</p>
+  <ul id="crew-notification-list" class="crew-notification-list"></ul>
+  <section class="crew-notification-settings" aria-labelledby="crew-device-heading">
+    <h3 id="crew-device-heading">Уведомления на устройстве</h3>
+    <p class="hint">На iPhone добавьте сайт на экран «Домой» и откройте с иконки. После разрешения отправим тестовое уведомление. При включённых уведомлениях Apple Watch оно может появиться на парных часах.</p>
+    <p class="hint">Общий рейс сообщает об изменениях, пока приложение открыто и получает обновления. Фоновая рассылка с сервера в демо ещё не подключена.</p>
+    <div class="inline-actions">
+      <button type="button" id="crew-notification-test" class="action">Включить и проверить</button>
+      <button type="button" id="crew-notification-watch" class="action" hidden>Тест для часов через 10 с</button>
+      <button type="button" id="crew-notification-off" class="action" hidden>Выключить в приложении</button>
+    </div>
+    <p id="crew-notification-feedback" class="hint" role="status"></p>
+  </section>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть</button></form>
 </dialog>
 <script>

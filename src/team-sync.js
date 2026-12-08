@@ -171,6 +171,7 @@ function updateTeamView() {
 function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   if (teamSession !== session || snapshot.seq < session.seq) return;
   const changed = snapshot.seq !== session.seq || session.connected !== connected;
+  const previous = !force && !isStationRole(session.role) ? sharedFlight : null;
   session.seq = snapshot.seq;
   session.connected = connected;
   sharedFlight = snapshot.flight;
@@ -180,6 +181,7 @@ function applyTeamSnapshot(session, snapshot, force = false, connected = true) {
   }
   if (changed || force) updateTeamView();
   else renderTeamStatus();
+  if (changed && connected) announceCrewNotifications(crewIncomingNotifications(view.flightId, previous, sharedFlight));
 }
 
 function enterTeam(connection, snapshot, connected = true) {
