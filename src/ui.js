@@ -162,8 +162,9 @@ function overview(model) {
       ' UTC</strong> по ведомости ' + ver(load.revision) + '.</p>' : '<p class="hint">Ожидается подтверждение фактической загрузки от службы загрузки.</p>') :
     '<p class="hint">Ожидается ведомость для борта ' + pack.aircraft + '.</p>';
   return replacementSection(model) + stationChangeSection(model) + technicalHandoverSection(model, true) + review + pending + planCheck +
-    '<div class="quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
-    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
+    '<div class="quick-links briefing-quick-links"><button class="action" data-tab="route">Карта и точки</button>' +
+    '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button>' +
+    '<button class="action" data-doc="contacts">Контакты рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
     crewLogisticsPreview(pack.type) + scheduledInternationalOverview(view.leg) +
@@ -426,7 +427,8 @@ function documentSection(doc, pack, legIndex) {
     (confirmation ? 'Учебное подтверждение OFP · КВС ' + memberName(pack.type, confirmation.actor) +
       ' · ' + shortUTC(confirmation.at) + ' UTC' : 'Учебная отметка КВС для этой редакции отсутствует.') + '</p>' : '';
   return '<section class="page"><p class="demo">Учебные данные · для разбора на земле · ' + doc.short + '</p><h2>' + doc.title + '</h2>' +
-    docMetadata(doc, pack, legIndex) + confirmationNote + rendered + '<div class="document-body">' + documentBody(doc, pack, legIndex) + '</div></section>';
+    docMetadata(doc, pack, legIndex) + confirmationNote + rendered + '<div class="document-body">' +
+    documentBody(doc, pack, legIndex, { expanded: true }) + '</div></section>';
 }
 
 let mapExportCache = new Map();
@@ -455,13 +457,14 @@ function makeDownload(anchor, model, docs) {
     '.page{margin:18px 0;padding:16px;border:1px solid #d3ddd9}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;margin:10px 0}' +
     'td,th{border:1px solid #c5d2ce;text-align:left;vertical-align:top;padding:6px;overflow-wrap:anywhere}th{background:#e3f0e9}caption{text-align:left;font-weight:bold;padding:6px 0}' +
     'dl{display:flex;flex-wrap:wrap;gap:12px}dd{margin:0}.wx-code strong{display:block}.export-map{display:block;width:100%;margin-top:10px}code{overflow-wrap:anywhere}' +
+    '.crew-contact-list,.crew-contact-entry span{display:block}.crew-contact-entry{padding:5px 0;border-bottom:1px solid #d3ddd9;break-inside:avoid}.crew-contact-entry dt{font-weight:bold}' +
     '@media print{button{display:none}.page{border:0;break-before:page}.page:first-of-type{break-before:auto}tr{break-inside:avoid}body{font-size:11pt}}</style>' +
     '<body><button onclick="window.print()">Печать / сохранить в PDF</button><p>' + packageLabel + '</p>' + content + '</body></html>';
   anchor.href = 'data:text/html;charset=utf-8,' + encodeURIComponent(html);
   anchor.download = flightForType(pack.type).id + '-leg' + (view.leg + 1) + '-v' + pack.number + '-' + (docs.length === 1 ? docs[0].id : 'package') + '.html';
 }
 
-function renderDocument(id) {
+function renderDocument(id, options) {
   const model = details();
   const doc = presentedDocument(model.pack.docs.find(item => item.id === id));
   const note = doc.status === 'withdrawn' ? notice('Документ отозван', 'Ожидается документ для борта ' + model.pack.aircraft + '.', 'danger') :
@@ -472,17 +475,24 @@ function renderDocument(id) {
     exportedMap(view.leg) + '" alt="Учебная карта плеча">' : '';
   byId('document-detail').innerHTML = tag('Учебный документ · ' + doc.short, 'neutral') + '<h2 id="document-title">' +
     doc.title + '</h2>' + docMetadata(doc, model.pack, view.leg) + note + routeImage +
-    '<div class="document-body">' + documentBody(doc, model.pack, view.leg) + '</div>' +
+    '<div class="document-body">' + documentBody(doc, model.pack, view.leg, options) + '</div>' +
     (id === 'ofp' ? ofpConfirmationSection(model, view.leg, true) : '');
   makeDownload(byId('download-document'), model, [doc]);
+  byId('document-dialog').toggleAttribute('data-contact-directory', id === 'contacts');
   byId('document-dialog').dataset.ofpKey = id === 'ofp' ? ofpKey(model.pack, view.leg) : '';
   byId('confirm-current-ofp').hidden = id !== 'ofp' || !storageReady || !teamCanWrite() ||
     !mayConfirmOfp(model, view.role) || Boolean(currentOfpConfirmation(model.pack, view.leg));
 }
 
-function openDocument(id) {
-  renderDocument(id);
-  byId('document-dialog').showModal();
+function openDocument(id, station, service) {
+  renderDocument(id, { station });
+  const dialog = byId('document-dialog');
+  dialog.showModal();
+  if (station && service) {
+    const contact = dialog.querySelector('.crew-contact-station[open] [data-contact-service="' + service + '"]');
+    contact?.focus();
+    contact?.scrollIntoView({ block: 'center' });
+  } else if (id === 'contacts') dialog.scrollTop = 0;
 }
 
 document.addEventListener('submit', event => {
@@ -520,7 +530,7 @@ document.addEventListener('click', event => {
   const { leg, tab, doc, action, scope, point, phase, appearance } = clicked.dataset;
   if (appearance) { setAppearance(appearance); return; }
   if (view.role === 'flightOffice' && (action || tab || (doc && doc !== 'contacts') || (phase && !['schedule', 'logistics'].includes(phase)))) return;
-  if (doc) { openDocument(doc); return; }
+  if (doc) { openDocument(doc, clicked.dataset.contactStation, clicked.dataset.contactService); return; }
   if (!(leg || tab || action || scope || point || phase)) return;
   if (action && (!storageReady || workspaceReadOnly || (workspacePersonalRole && action === 'show-ground'))) return;
   if (action && teamSession) {

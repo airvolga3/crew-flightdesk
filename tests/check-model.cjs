@@ -2,8 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const source = ['flight-data.js', 'documents.js', 'model.js', 'duty-schedule.js', 'briefing-decisions.js', 'preflight-checklist.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
-const sandbox = vm.createContext({ structuredClone });
+const source = ['flight-data.js', 'calendar-data.js', 'documents.js', 'model.js', 'duty-schedule.js', 'crew-logistics.js', 'briefing-decisions.js', 'preflight-checklist.js'].map(name => fs.readFileSync('src/' + name, 'utf8')).join('\n');
+const sandbox = vm.createContext({ structuredClone, workspaceFlight: null });
 vm.runInContext(source + '\nglobalThis.model = { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins, preparationItems, preparationItem, applyPreparationCheck, assignPilotDuties, pilotDuty, ofpKey, currentOfpConfirmation, confirmBriefingOfp, ofpDocument };', sandbox);
 const { createState, current, cached, apply, fleet, routes, navLog, fuelPlan, cargoRows, docCatalog, documentBody, demoFlights, flightForType, migrateAircraftDesignation, members, memberName, dutySchedule, dutyMinutes, dutyStepKey, applyDutyCheckin, dutyCheckins, preparationItems, preparationItem, applyPreparationCheck, assignPilotDuties, pilotDuty, ofpKey, currentOfpConfirmation, confirmBriefingOfp, ofpDocument } = sandbox.model;
 const context = (leg = 0, role = 'captain') => ({ leg, role });

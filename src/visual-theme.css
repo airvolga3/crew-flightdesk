@@ -390,6 +390,28 @@ dialog::backdrop { background: #081810bb; }
 .crew-logistics-time small { color: var(--muted); font-weight: 500; }
 .crew-logistics-contact { margin-top: 12px; }
 .crew-logistics-contact .action { margin-top: 7px; }
+.briefing-quick-links { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.briefing-quick-links .action { min-height: 44px; }
+.crew-contact-link { margin-top: 6px; min-height: 44px; }
+.crew-contact-station { margin-block: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.crew-contact-station > summary { cursor: pointer; padding: 11px 12px; font-weight: 600; }
+.crew-contact-list { margin: 0 12px; }
+.crew-contact-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 4px 12px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.crew-contact-entry:focus { outline: 2px solid var(--teal); outline-offset: 3px; border-radius: 3px; }
+.crew-contact-entry dt { font-weight: 600; }
+.crew-contact-entry span { display: block; overflow-wrap: anywhere; }
+.crew-contact-entry a, [data-contact-directory] .data-table a { color: var(--teal); }
+[data-contact-directory] .dialog-actions { position: sticky; bottom: -1px; padding-block: 8px; background: var(--paper); }
+@media (max-width: 580px) {
+  .briefing-quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .crew-contact-entry { grid-template-columns: 1fr; }
+}
 @media (min-width: 581px) {
   .crew-logistics-timeline > li { grid-template-columns: minmax(0, 155px) minmax(0, 1fr); }
 }
