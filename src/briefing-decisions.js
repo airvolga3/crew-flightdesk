@@ -55,17 +55,26 @@ function pfPmSection(type, leg) {
   const card = (code, description, role) => '<div><dt>' + code + ' · ' + description + '</dt><dd>' +
     (role ? memberName(type, role) : 'Уточняется на брифинге') + '</dd>' +
     (role ? '<span>' + (role === 'captain' ? 'КВС' : 'Второй пилот') + '</span>' : '') + '</div>';
-  const form = view.role === 'captain' ?
-    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>Кто выполняет функции PF<select name="pilot" required>' +
-    '<option value="">Выберите из состава рейса</option>' +
+  const form = view.role === 'captain' && !workspaceReadOnly ?
+    '<form class="ops-form pf-pm-form" id="assign-pilot-duties"><label>PF · кто пилотирует<select name="pilot" required>' +
+    '<option value="">Выберите КВС или второго пилота</option>' +
     pilotRoles.map(role => '<option value="' + role + '"' + (assignment?.pf === role ? ' selected' : '') + '>' +
       memberLabel(type, role) + '</option>').join('') + '</select></label>' +
-    '<p class="hint">Другой пилот из этой пары выполняет функции PM.</p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Записать распределение PF/PM</button></form>' : '';
-  return '<section class="briefing-decision pf-pm-section"><h3>Функции PF и PM на плече ' + (leg + 1) + '</h3>' +
+    '<p class="hint">PM · контролирует <output name="monitoring">' + (assignment ? memberName(type, assignment.pm) : 'после выбора PF') +
+    '</output></p><button type="submit" class="action primary"' + (storageReady && teamCanWrite() ? '' : ' disabled') + '>Записать распределение PF/PM</button></form>' : '';
+  return '<section class="briefing-decision pf-pm-section" id="pilot-roles" tabindex="-1" aria-labelledby="pilot-roles-title">' +
+    '<h3 id="pilot-roles-title">PF/PM · плечо ' + (leg + 1) + '</h3>' +
     '<dl class="pf-pm-pair">' + card('PF', 'пилотирует', assignment?.pf) +
     card('PM', 'контролирует', assignment?.pm) + '</dl>' +
     (assignment ? '<p class="hint">Распределение записал КВС · ' + shortUTC(assignment.at) + ' UTC</p>' :
-      '<p class="hint">На брифинге экипаж распределяет функции PF и PM между пилотами из состава рейса.</p>') + form + '</section>';
+      '<p class="hint">Состав экипажа назначает штаб. На брифинге КВС записывает распределение функций на этом плече.</p>') +
+    form + '</section>';
+}
+
+function updatePilotMonitoring(form) {
+  const pf = form.elements.pilot.value;
+  const pm = pilotRoles.find(role => role !== pf);
+  form.elements.monitoring.value = pilotRoles.includes(pf) ? memberName(view.type, pm) : 'после выбора PF';
 }
 
 function ofpConfirmationSection(model, leg, inDocument = false) {
@@ -100,7 +109,7 @@ function savePilotDuties(form) {
     return;
   }
   if (!assignPilotDuties(view.type, view.leg, view.role, form.elements.pilot.value, new Date().toISOString())) return;
-  renderContent(details());
+  render();
   byId('assign-pilot-duties').querySelector('button').focus({ preventScroll: true });
   byId('feedback').textContent = 'Распределение PF/PM для этого плеча записано.';
   void persistCrew();

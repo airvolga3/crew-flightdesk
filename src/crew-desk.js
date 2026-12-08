@@ -11,8 +11,9 @@ const input = (name,label,value,kind = 'text',attributes = '') => '<label>' + la
   '<input type="' + kind + '" name="' + name + '" value="' + escapeText(value) + '" ' + attributes + '></label>';
 const kgInput = (name,label,value) => input(name,label,value,'number','min="0" step="1" inputmode="numeric"');
 const utcInput = (name,label,value,required = false) => input(name,label,value,'datetime-local',required ? 'required' : '');
-const textarea = (name,label,value,limit = 1600) => '<label>' + label + '<textarea name="' + name + '" rows="3" maxlength="' +
-  limit + '">' + escapeText(value) + '</textarea></label>';
+const textarea = (name,label,value,limit = 1600) => '<div class="dictation-field"><label>' + label +
+  '<textarea name="' + name + '" rows="3" maxlength="' + limit + '">' + escapeText(value) + '</textarea></label>' +
+  crewDictationControls(name, label) + '</div>';
 const choose = (name,label,options, empty = '', selected = '') => '<label>' + label + '<select name="' + name + '">' +
   (empty ? '<option value="">' + empty + '</option>' : '') +
   Object.entries(options).map(([k,v]) => '<option value="' + k + '"' + (k === selected ? ' selected' : '') + '>' + v + '</option>').join('') + '</select></label>';
@@ -114,7 +115,7 @@ function airbornePane(model,index) {
     choose('kind','Тип записи',journalKinds,'', view.role === 'radio' ? 'radio' : view.role === 'navigator' ? 'waypoint' : '') + utcInput('at','Дата и время UTC','',true) +
     choose('point','Точка маршрута',fixOptions,'Без привязки к точке') + kgInput('fuel','Измеренный остаток, кг','') +
     '</div>' + technicalJournalFields() + textarea('note',view.role === 'radio' ? 'Отправитель или адресат, канал, содержание' : 'Содержание записи', '', 1600) +
-    technicalDictationControls() + submit('Добавить запись') + formMessage + '</form>' : '';
+    submit('Добавить запись') + formMessage + '</form>' : '';
   const savedAircraft = teamSession && trip.actual.offblock && actualAircraftFor(trip, activeBriefing(), index);
   const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' data-package="' + pack.number + '" class="ops-form">' +
     (teamSession ? '<p class="hint">Ввод факта для борта ' + pack.aircraft + ' · пакет ' + ver(pack.number) + '</p>' : '') +

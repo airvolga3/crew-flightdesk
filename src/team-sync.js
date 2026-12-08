@@ -7,6 +7,7 @@ let teamSession = null;
 let teamTimer = null;
 let soloView = null;
 let teamConnecting = false;
+let teamViewDeferredForDictation = false;
 
 function teamCanWrite() { return !workspaceReadOnly && view.role !== 'flightOffice' && (!teamSession || (teamSession.connected && !teamSession.sending)); }
 
@@ -100,6 +101,7 @@ function teamFormDrafts() {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, key: form.dataset.draftKey, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
       liveForm: ['journal', 'attachment', 'shared-attachment'].includes(form.dataset.form) ? form : null,
+      dictationStatus: form.querySelector('.dictation-status')?.textContent,
       expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
   });
@@ -124,10 +126,13 @@ function restoreTeamFormDrafts(drafts) {
     if (changed) {
       if (draft.revision !== undefined) form.dataset.revision = draft.revision;
       if (draft.package !== undefined) form.dataset.package = draft.package;
-      form.querySelector('[data-journey-action="refresh-data"]').hidden = false;
+      const refresh = form.querySelector('[data-journey-action="refresh-data"]');
+      if (refresh) refresh.hidden = false;
       badgeStatus(form, 'Изменились общие данные или пакет. Скопируйте нужные правки и откройте общую версию.');
     }
     if (!draft.liveForm) for (const [name, value] of draft.inputs) if (form.elements[name]) form.elements[name].value = value;
+    const dictationStatus = form.querySelector('.dictation-status');
+    if (dictationStatus && draft.dictationStatus) dictationStatus.textContent = draft.dictationStatus;
     if (draft.focus) {
       const field = form.elements[draft.focus];
       field?.focus({ preventScroll: true });
@@ -137,6 +142,12 @@ function restoreTeamFormDrafts(drafts) {
 }
 
 function updateTeamView() {
+  if (isCrewDictating()) {
+    teamViewDeferredForDictation = true;
+    renderTeamStatus();
+    return;
+  }
+  teamViewDeferredForDictation = false;
   const drafts = teamFormDrafts();
   if (isStationRole(teamSession?.role)) {
     render();
@@ -154,7 +165,11 @@ function updateTeamView() {
       const details = document.querySelector('[data-duty-step="' + key + '"] .duty-crew');
       if (details) details.open = true;
     }
-    if (tentative !== null && byId('assign-pilot-duties')) byId('assign-pilot-duties').elements.pilot.value = tentative;
+    const form = byId('assign-pilot-duties');
+    if (tentative !== null && form) {
+      form.elements.pilot.value = tentative;
+      updatePilotMonitoring(form);
+    }
   } else renderTeamStatus();
   const dialog = byId('document-dialog');
   if (dialog.open && dialog.dataset.ofpKey) {
@@ -210,6 +225,7 @@ function leaveTeam(message = 'Вы вышли из учебной комнаты
   clearTimeout(teamTimer);
   if (byId('attachment-dialog').open) byId('attachment-dialog').close();
   teamSession = null;
+  teamViewDeferredForDictation = false;
   sharedFlight = null;
   if (soloView) Object.assign(view, soloView);
   soloView = null;
@@ -330,6 +346,14 @@ function restoreTeamSession() {
     if (previous?.id && previous?.token) void connectTeam(previous, true);
   } catch { /* A fresh invitation can always be used. */ }
 }
+
+window.addEventListener('hashchange', () => {
+  if (location.hash.startsWith('#team=')) location.reload();
+});
+
+document.addEventListener('crew-dictation-end', () => {
+  if (teamSession && teamViewDeferredForDictation) updateTeamView();
+});
 
 document.addEventListener('input', event => {
   const form = event.target.form;

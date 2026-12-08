@@ -511,6 +511,19 @@ dialog::backdrop { background: #081810bb; }
 .pf-pm-pair span { font-size: 13px; color: var(--muted); }
 .pf-pm-form { margin-top: 6px; padding: 0; border: 0; background: transparent; }
 .pf-pm-form .action { margin-top: 6px; }
+.pf-pm-form output { color: var(--ink); font-weight: 600; }
+.pilot-roles-shortcut {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px 18px; padding: 8px 12px; margin-block: 9px;
+  background: var(--paper); border: 1px solid var(--line); border-radius: 9px;
+}
+.pilot-roles-shortcut strong, .pilot-roles-shortcut span { display: block; }
+.pilot-roles-shortcut span { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.pilot-roles-shortcut .action, .dictation-button { min-height: 44px; }
+.mode [data-demo-role-change] { align-self: end; border: 1px solid var(--line); }
+.dictation-field .dictation-button { margin-top: 5px; }
+.dictation-field .dictation-button[aria-pressed="true"] { border-color: var(--teal); color: var(--teal); }
+.dictation-status:not(:empty) { margin-top: 5px; }
 .ofp-confirmed { color: var(--teal); }
 #document-detail .ofp-decision { margin-top: 14px; }
 

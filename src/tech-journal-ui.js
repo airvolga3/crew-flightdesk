@@ -1,7 +1,6 @@
 const technicalPhotoDrafts = new WeakMap();
 const sharedPhotoCache = new WeakMap();
 let photoObserver;
-let technicalDictation;
 
 function technicalJournalFields() {
   return '<div class="technical-input" data-technical-fields hidden>' +
@@ -13,18 +12,12 @@ function technicalJournalFields() {
     '<p class="hint" role="status" data-technical-photo-status hidden></p></div>';
 }
 
-function technicalDictationControls() {
-  return '<div data-technical-fields hidden><button type="button" class="action" data-technical-dictate>Диктовать</button>' +
-    '<p class="hint" role="status" data-technical-dictation-status hidden></p></div>';
-}
-
 function journalEntryLabel(entry) {
   return escapeText(Object.hasOwn(technicalCategories, entry.category) ? technicalCategories[entry.category] : journalKinds[entry.kind]);
 }
 
 function technicalDraftPhoto(form, values) {
   if (!Object.hasOwn(technicalCategories, values.category)) throw new Error('Выберите типовое замечание.');
-  if (technicalDictation?.form === form) throw new Error('Завершите диктовку и проверьте описание.');
   const draft = technicalPhotoDrafts.get(form);
   if (draft?.processing) throw new Error('Подождите подготовки фото.');
   if (draft?.error) throw new Error('Выберите другое фото или уберите вложение.');
@@ -123,9 +116,6 @@ async function loadTechnicalPhoto(figure) {
 }
 
 function watchTechnicalPhotos() {
-  queueMicrotask(() => {
-    if (technicalDictation && !technicalDictation.form.isConnected) technicalDictation.recognition.abort();
-  });
   photoObserver?.disconnect();
   const figures = document.querySelectorAll('[data-technical-image]');
   if (!figures.length) return;
@@ -141,62 +131,6 @@ function watchTechnicalPhotos() {
   figures.forEach(figure => photoObserver.observe(figure));
 }
 
-function dictationMessage(form, message) {
-  const status = form.querySelector('[data-technical-dictation-status]');
-  status.textContent = message;
-  status.hidden = !message;
-}
-
-function startTechnicalDictation(button) {
-  const form = button.form;
-  if (technicalDictation?.form === form) { technicalDictation.recognition.stop(); return; }
-  const field = form.elements.note;
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const fallback = () => {
-    field.focus();
-    dictationMessage(form, 'Для диктовки используйте микрофон экранной клавиатуры или введите текст.');
-  };
-  if (!SpeechRecognition) { fallback(); return; }
-  technicalDictation?.recognition.abort();
-  const recognition = new SpeechRecognition();
-  const session = { form, recognition };
-  form.dataset.unsaved = '';
-  technicalDictation = session;
-  recognition.lang = 'ru-RU';
-  recognition.interimResults = false;
-  recognition.onresult = event => {
-    if (technicalDictation !== session || !form.isConnected || form.elements.kind.value !== 'tech') return;
-    const text = Array.from(event.results).slice(event.resultIndex).filter(result => result.isFinal)
-      .map(result => result[0].transcript.trim()).filter(Boolean).join(' ');
-    if (!text) return;
-    const room = field.maxLength - field.value.length;
-    const addition = (field.value && !/\s$/.test(field.value) ? ' ' : '') + text;
-    if (room > 0) {
-      field.value += addition.slice(0, room);
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    dictationMessage(form, addition.length > room ? 'Достигнут предел описания. Проверьте текст.' : 'Проверьте и при необходимости исправьте текст.');
-  };
-  recognition.onerror = event => {
-    if (event.error !== 'aborted' && technicalDictation === session && form.isConnected) fallback();
-  };
-  recognition.onend = () => {
-    if (technicalDictation === session) technicalDictation = null;
-    button.textContent = 'Диктовать';
-    if (form.querySelector('[data-technical-dictation-status]').textContent === 'Слушаем…') {
-      dictationMessage(form, 'Текст не распознан. Повторите или используйте микрофон клавиатуры.');
-    }
-  };
-  try {
-    recognition.start();
-    button.textContent = 'Остановить диктовку';
-    dictationMessage(form, 'Слушаем…');
-  } catch {
-    technicalDictation = null;
-    fallback();
-  }
-}
-
 document.addEventListener('change', async event => {
   const field = event.target;
   const form = field.form;
@@ -205,7 +139,6 @@ document.addEventListener('change', async event => {
     form.dataset.unsaved = '';
     const isTechnical = field.value === 'tech';
     form.querySelectorAll('[data-technical-fields]').forEach(panel => { panel.hidden = !isTechnical; });
-    if (!isTechnical && technicalDictation?.form === form) technicalDictation.recognition.abort();
   }
   if (!field.hasAttribute('data-technical-picker') || !field.files.length) return;
   const [file] = field.files;
@@ -225,7 +158,6 @@ document.addEventListener('change', async event => {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
-  if (button.hasAttribute('data-technical-dictate')) startTechnicalDictation(button);
   if (button.hasAttribute('data-technical-remove')) {
     technicalPhotoDrafts.delete(button.form);
     renderTechnicalDraftPhoto(button.form);

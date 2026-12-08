@@ -28,10 +28,12 @@ function renderNavigation() {
   const flightOptions = workspaceAssignment ? '<span class="tag neutral">' + flightLabel(view.flightId) + ' · ' + spec.type + '</span>' : '<label>Учебный рейс<select id="choose-flight"' + lock + '>' +
     Object.values(demoFlights).map(flight => option(flight.id, flightLabel(flight.id) + ' · ' + fleet[flight.type].type, view.flightId)).join('') +
     '</select></label>';
-  byId('roles').innerHTML = flightOptions + '<label>Рабочее место в демо<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
+  const roleLabel = teamSession ? 'Роль по приглашению' : 'Рабочее место в демо';
+  byId('roles').innerHTML = flightOptions + '<label>' + roleLabel + '<select id="choose-role"' + lock + '><optgroup label="Лётный экипаж этого рейса">' +
     roleOptions(spec.flight) + '</optgroup>' + (spec.technical.length ?
       '<optgroup label="Техническая команда">' + roleOptions(spec.technical) + '</optgroup>' : '') +
-    '<optgroup label="Наземные службы">' + Object.entries(planningRoles).map(([id, label]) => option(id, label, view.role)).join('') + '</optgroup></select></label>';
+    '<optgroup label="Наземные службы">' + Object.entries(planningRoles).map(([id, label]) => option(id, label, view.role)).join('') + '</optgroup></select></label>' +
+    (!teamSession && workspacePersonalRole ? '<button type="button" class="action" data-demo-role-change>Сменить роль в демо</button>' : '');
   byId('legs').innerHTML = legs.map((leg, index) =>
     '<button type="button" class="leg" data-leg="' + index + '" aria-pressed="' + (view.leg === index) + '">' +
     '<span class="leg-head">Плечо ' + (index + 1) + ' из ' + legs.length + '</span>' +
@@ -39,6 +41,13 @@ function renderNavigation() {
     '<span class="leg-time">' + leg.depart + ' — ' + leg.arrive + ' UTC' +
     (leg.onblock && !leg.onblock.startsWith(leg.offblock.slice(0, 10)) ? ' (+1 день)' : '') + '</span></button>'
   ).join('');
+  const roleShortcut = byId('pilot-roles-shortcut');
+  const assignment = decisionsFor(view.type)[view.leg]?.assignment;
+  roleShortcut.hidden = view.role === 'flightOffice';
+  roleShortcut.innerHTML = '<div><strong>PF/PM · плечо ' + (view.leg + 1) + '</strong><span>' +
+    (assignment ? 'PF · ' + memberName(view.type, assignment.pf) + ' / PM · ' + memberName(view.type, assignment.pm) : 'Распределение ещё не записано') +
+    '</span></div><button type="button" class="action" data-open-pilot-roles>' +
+    (view.role === 'captain' && !workspaceReadOnly ? 'Распределить PF/PM' : 'Посмотреть PF/PM') + '</button>';
   byId('tabs').innerHTML = Object.entries(tabs).map(([id, label]) =>
     '<button type="button" data-tab="' + id + '" aria-pressed="' + (view.tab === id) + '">' + label +
     (id === 'documents' ? ' · ' + docCatalog.length : '') + '</button>'
@@ -168,6 +177,7 @@ function overview(model) {
     '<button class="action" data-doc="contacts">Контакты рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
+    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' +
     crewLogisticsPreview(pack.type) + scheduledInternationalOverview(view.leg) +
     (teamSession ? dutyReadinessSection(pack.type, view.leg) + fuelOrderPreview(view.leg, model) + routeProposalSection(model, view.leg) : '') +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
@@ -176,7 +186,7 @@ function overview(model) {
     '<h3>Лётный экипаж по заданию штаба</h3><p class="hint">Состав назначил ' + flightCrewAuthority + '.</p>' +
     '<ul class="crew-roles">' + names(crew.flight) + '</ul>' + technicalCrew +
     '<button type="button" class="action" data-doc="crew">Открыть состав по заданию</button></section>' +
-    '<div class="briefing-decisions">' + pfPmSection(pack.type, view.leg) + ofpConfirmationSection(model, view.leg) + '</div>' + roleBriefing(model) +
+    roleBriefing(model) +
     '<div class="load"><h3>Загрузка</h3>' + loadText +
     '<p class="hint">В сценарии есть груз с батареей. Уведомление командиру доступно в документах с отметкой о статусе.</p></div>' +
     (dispatch ? '<div class="load"><h3>Ответственные</h3><p class="hint">Штаб лётной службы назначает экипаж. ЦУП выпускает пакет. Служба загрузки фиксирует фактическую загрузку.</p></div>' : '');
@@ -360,6 +370,7 @@ function scenarios(model) {
 }
 
 function render() {
+  queueMicrotask(cancelDetachedCrewDictation);
   if (renderStationDesk()) return;
   const model = details();
   const briefing = view.phase === 'briefing';
@@ -508,6 +519,10 @@ document.addEventListener('submit', event => {
 });
 
 document.addEventListener('change', event => {
+  if (event.target.name === 'pilot' && event.target.form?.id === 'assign-pilot-duties') {
+    updatePilotMonitoring(event.target.form);
+    return;
+  }
   const { id, value } = event.target;
   if ((teamSession || workspacePersonalRole) && (id === 'choose-flight' || id === 'choose-role')) return;
   if (id === 'choose-flight' && Object.hasOwn(demoFlights, value)) {
@@ -530,6 +545,18 @@ document.addEventListener('change', event => {
 document.addEventListener('click', event => {
   const clicked = event.target.closest('button');
   if (!clicked) return;
+  if (clicked.hasAttribute('data-demo-role-change') && !teamSession) {
+    changeCalendarWorkspace(workspaceFlight?.id);
+    return;
+  }
+  if (clicked.hasAttribute('data-open-pilot-roles') && view.role !== 'flightOffice' && !isStationRole(view.role)) {
+    Object.assign(view, { phase: 'briefing', tab: 'overview' });
+    render();
+    const roles = byId('pilot-roles');
+    roles?.scrollIntoView({ block: 'center' });
+    roles?.focus({ preventScroll: true });
+    return;
+  }
   if (clicked.hasAttribute('data-ofp-confirm')) { saveOfpConfirmation(); return; }
   if (clicked.dataset.dutyCheck) { changeDutyCheckin(clicked); return; }
   if (clicked.dataset.prepCheck) { changePreparationCheck(clicked); return; }

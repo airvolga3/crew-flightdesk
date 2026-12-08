@@ -230,6 +230,11 @@ function openCalendarFlight(id) {
   else location.assign(updateCalendarUrl(null, id).href);
 }
 
+function changeCalendarWorkspace(flightId) {
+  calendarSessionWrite(calendarSessionActorKey, null);
+  location.assign(updateCalendarUrl(null, flightId).href);
+}
+
 calendarPage.addEventListener('click', event => {
   const node = event.target.closest('button');
   if (!node) return;
@@ -250,8 +255,7 @@ calendarPage.addEventListener('click', event => {
   if (calendarFlight) openCalendarFlight(calendarFlight);
   if (node.hasAttribute('data-calendar-workspace')) returnToCalendarWorkspace();
   if (node.hasAttribute('data-calendar-role-change') && !teamSession) {
-    calendarSessionWrite(calendarSessionActorKey, null);
-    location.assign(updateCalendarUrl(null).href);
+    changeCalendarWorkspace(workspaceFlight?.id);
   }
 });
 
