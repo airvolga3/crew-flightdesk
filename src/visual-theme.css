@@ -524,6 +524,16 @@ dialog::backdrop { background: #081810bb; }
 .dictation-field .dictation-button { margin-top: 5px; }
 .dictation-field .dictation-button[aria-pressed="true"] { border-color: var(--teal); color: var(--teal); }
 .dictation-status:not(:empty) { margin-top: 5px; }
+.actual-voice { margin-bottom: 12px; }
+.actual-voice > .hint { margin-bottom: 5px; }
+.actual-voice-result:not(:empty) { margin-top: 5px; color: var(--ink); }
+.ops-form input[data-voice-filled] { border-color: var(--teal); }
+.ops-form .actual-voice-review:not([hidden]) {
+  display: flex; flex-direction: row; align-items: center; gap: 8px; min-height: 44px;
+}
+.ops-form .actual-voice-review input {
+  width: 20px; height: 20px; flex: none; accent-color: var(--teal);
+}
 .ofp-confirmed { color: var(--teal); }
 #document-detail .ofp-decision { margin-top: 14px; }
 

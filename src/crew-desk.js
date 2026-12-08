@@ -120,9 +120,10 @@ function airbornePane(model,index) {
   const actual = mayEditActual ? '<form data-form="actual"' + revisionInput(trip) + ' data-package="' + pack.number + '" class="ops-form">' +
     (teamSession ? '<p class="hint">Ввод факта для борта ' + pack.aircraft + ' · пакет ' + ver(pack.number) + '</p>' : '') +
     (savedAircraft && savedAircraft !== pack.aircraft ? '<p class="hint">В форме сохранён факт по борту ' + savedAircraft + '. Сверьте все значения для нового борта перед сохранением.</p>' : '') +
-    '<div class="input-grid">' +
+    actualVoicePanel(basis) + '<div class="input-grid">' +
     actualTimes.map(([key,label]) => utcInput(key,label + ' UTC',trip.actual[key])).join('') +
     actualNumbers.map(([key,label]) => kgInput(key,label,trip.actual[key])).join('') + '</div>' +
+    '<label class="actual-voice-review" hidden><input type="checkbox" name="actualVoiceReview"> Проверены дата, время UTC и масса топлива</label>' +
     teamFactSubmit('Сохранить фактические данные') + (teamSession ? closeDraft : '') + formMessage + '</form>' :
     fields([...actualTimes.map(([key,label]) => [label + ' UTC',shortUTC(trip.actual[key])]),
       ...actualNumbers.map(([key,label]) => [label,trip.actual[key] == null ? '—' : kg(trip.actual[key])])], 'Фактическое выполнение');
@@ -296,6 +297,7 @@ document.addEventListener('submit',async event => {
   let files = [];
   let applied = false;
   try {
+    if (kind === 'actual') checkActualVoiceReview(form);
     const photoData = kind === 'journal' && values.kind === 'tech' ? technicalDraftPhoto(form, values) : '';
     if (shared) {
       writing = true;

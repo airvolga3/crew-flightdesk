@@ -7,7 +7,7 @@ project = Path(__file__).resolve().parent
 root = project / 'src'
 docs = project / 'docs'
 scripts = ['flight-data.js','calendar-data.js','documents.js','model.js','scheduled-workspace.js','map-base.js','map.js',
-           'journey-model.js','archive-model.js','aircraft-handover.js','duty-schedule.js','crew-logistics.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','dictation.js','crew-desk.js','archive-ui.js','fuel-order-ui.js',
+           'journey-model.js','archive-model.js','aircraft-handover.js','duty-schedule.js','crew-logistics.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','dictation.js','actual-voice.js','crew-desk.js','archive-ui.js','fuel-order-ui.js',
            'map-interaction.js','planner-ui.js','route-proposal-ui.js','role-briefing.js','team-sync.js','team-journal.js','tech-journal-ui.js','tech-handover-ui.js','station-ui.js','weather-sample.js','live-weather-ui.js','ui.js','crew-notifications.js','calendar-ui.js','fullscreen-map.js']
 def encoded_asset(name, media_type):
     encoded = b64encode((root/name).read_bytes()).decode('ascii')

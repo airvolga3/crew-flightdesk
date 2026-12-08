@@ -100,7 +100,7 @@ function teamFormDrafts() {
   return [...document.querySelectorAll('form[data-team-draft][data-unsaved]')].map(form => {
     const focus = form.contains(document.activeElement) ? document.activeElement : null;
     return { kind: form.dataset.form, key: form.dataset.draftKey, revision: form.dataset.revision, package: form.dataset.package, inputs: new FormData(form),
-      liveForm: ['journal', 'attachment', 'shared-attachment'].includes(form.dataset.form) ? form : null,
+      liveForm: ['journal', 'actual', 'attachment', 'shared-attachment'].includes(form.dataset.form) ? form : null,
       dictationStatus: form.querySelector('.dictation-status')?.textContent,
       expanded: form.closest('details[data-operational-draft]')?.open,
       focus: focus?.name, selection: [focus?.selectionStart, focus?.selectionEnd] };
