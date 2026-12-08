@@ -11,7 +11,7 @@ function renderStationDesk() {
   const { type } = sharedFlight;
   const role = teamSession.role;
   const flight = flightLabel(flightForType(type).id);
-  document.title = memberLabel(type, role) + ' · ' + flight;
+  if (!document.documentElement.dataset.calendarPage) document.title = memberLabel(type, role) + ' · ' + flight;
   desk.innerHTML = '<div class="training"><strong>Учебная демоверсия</strong><span id="station-connection" role="status"></span>' +
     '<button type="button" class="action" data-team-leave>Выйти из комнаты</button><span id="station-feedback" role="status"></span></div>' +
     '<section class="main-panel"><div class="content"><div class="content-heading"><div><h1>' + memberLabel(type, role) + '</h1><p class="hint">' +

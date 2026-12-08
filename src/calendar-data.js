@@ -165,3 +165,11 @@ function filterCalendar({ date, number, type, status, international, person } = 
     (!status || flight.status === status) && (!international || flight.international) &&
     (!person || Object.values(flight.crew).includes(person)));
 }
+
+function readCalendarPage(params, roomFlightId = null) {
+  if (params.get('screen') === 'calendar') return { screen: 'calendar' };
+  const flight = calendarFlights.find(item => item.id === params.get('flight'));
+  if (!flight) return { screen: 'workspace' };
+  const rehearsal = flight.id === 'DEMO747' && (!roomFlightId || roomFlightId === flight.id);
+  return { screen: rehearsal ? 'rehearsal' : 'flight', flight };
+}

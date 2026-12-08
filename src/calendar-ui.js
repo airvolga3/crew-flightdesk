@@ -1,5 +1,4 @@
-const calendarDialog = document.getElementById('calendar-dialog');
-const calendarList = document.getElementById('calendar-list-view');
+const calendarPage = document.getElementById('calendar-page');
 const calendarDetails = document.getElementById('calendar-detail');
 const calendarForm = document.getElementById('calendar-filters');
 const calendarDateLabel = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', weekday: 'short', timeZone: 'UTC' });
@@ -14,7 +13,7 @@ let calendarLegIndex = 0;
 let calendarMapPoint = null;
 let calendarMapZoom = 1;
 let calendarMapState = null;
-let previousCalendarButton = null;
+let previousCalendarFlight = null;
 
 function calendarLocalTime(date, airport) {
   if (!calendarLocalFormats.has(airport.zone)) {
@@ -53,7 +52,8 @@ function calendarFlightRow(flight) {
     '<span class="calendar-flight-number"><strong>' + flightLabel(flight.id) + '</strong><small>' + fleet[flight.type].type + '</small></span>' +
     '<span class="calendar-flight-route"><strong>' + calendarSummaryName(flight) + '</strong><small>Явка ' + calendarUtc(flight.report, flight) +
     ' · прибытие ' + calendarUtc(final.onblock, flight) + ' UTC' + via + '</small></span>' +
-    '<span class="calendar-flight-status">' + calendarTag(flight) + (flight.international ? '<small>Международный</small>' : '') + '</span></button></li>';
+    '<span class="calendar-flight-status">' + calendarTag(flight) + (flight.international ? '<small>Международный</small>' : '') +
+    '<small class="calendar-open-label">Открыть рейс →</small></span></button></li>';
 }
 
 function renderCalendarList() {
@@ -131,8 +131,8 @@ function calendarInternational(flight) {
 }
 
 function calendarActual(flight) {
-  if (!flight.actual) return flight.status === 'active' ?
-    '<section class="calendar-section"><h3>Итоги</h3><p class="hint">Смена открыта. Итоги появятся после передачи в ЦУП.</p></section>' : '';
+  if (!flight.actual) return '<section class="calendar-section" id="calendar-review"><h2>Итоги рейса</h2><p class="hint">' +
+    (flight.status === 'active' ? 'Смена открыта. Итоги появятся после передачи в ЦУП.' : 'Итоги появятся после выполнения рейса.') + '</p></section>';
   const actual = flight.actual;
   const signed = difference => (difference > 0 ? '+' : '') + difference;
   const rows = flight.legs.flatMap((leg, index) => {
@@ -145,7 +145,7 @@ function calendarActual(flight) {
   });
   rows.unshift(['Начало работы', calendarUtc(flight.report, flight), calendarUtc(actual.report, flight), signed(calendarMinutes(flight.report, actual.report)) + ' мин']);
   rows.push(['Окончание работы', calendarUtc(flight.end, flight), calendarUtc(actual.end, flight), signed(calendarMinutes(flight.end, actual.end)) + ' мин']);
-  return '<section class="calendar-section"><h3>План и факт · UTC</h3>' +
+  return '<section class="calendar-section" id="calendar-review"><h2>Итоги рейса</h2><h3>План и факт · UTC</h3>' +
     table(['Показатель', 'План', 'Факт', 'Разница'], rows, 'Итоги переданы в ЦУП') + '<p><strong>Послеполётный разбор.</strong> ' + actual.debrief + '</p>' +
     '<button class="action" type="button" data-calendar-download="report">Экспорт итогов</button></section>';
 }
@@ -168,15 +168,17 @@ function renderCalendarLeg() {
     '<canvas id="calendar-map" class="calendar-map" aria-hidden="true"></canvas>' +
     '<p id="calendar-map-selection" class="hint" role="status"></p>' +
     table(['Точка', 'Участок, NM', 'ИПУ', 'ETA UTC'], calendarRouteRows(flight, leg), 'Навигационный журнал') +
-    '<div class="calendar-downloads"><button class="action" type="button" data-calendar-download="ofp">Скачать учебный OFP</button>' +
-    '<button class="action" type="button" data-calendar-download="load">Скачать загрузочную ведомость</button></div>' +
     '<details class="calendar-weather"><summary>Учебная погода METAR / TAF</summary><div class="weather-list">' + calendarWeather(flight, leg) + '</div></details>';
+  document.getElementById('calendar-documents').innerHTML = '<h2>Документы</h2><p class="hint">Плечо ' + (calendarLegIndex + 1) + ' · ' +
+    leg.origin.name + ' → ' + leg.destination.name + '</p><div class="calendar-downloads">' +
+    '<button class="action" type="button" data-calendar-download="ofp">Скачать учебный OFP</button>' +
+    '<button class="action" type="button" data-calendar-download="load">Скачать загрузочную ведомость</button></div>';
   drawCalendarMap();
 }
 
 function drawCalendarMap() {
   const canvas = document.getElementById('calendar-map');
-  if (!calendarDialog.open || !canvas || !selectedCalendarFlight) return;
+  if (calendarDetails.hidden || !canvas || !selectedCalendarFlight) return;
   const leg = selectedCalendarFlight.legs[calendarLegIndex];
   const markers = [...leg.points, leg.alternate];
   const selected = markers.find(point => point.key === calendarMapPoint);
@@ -203,27 +205,25 @@ function renderCalendarFlight(flight) {
   calendarLegIndex = 0;
   calendarMapPoint = null;
   calendarMapZoom = 1;
-  calendarList.hidden = true;
-  calendarDetails.hidden = false;
   const names = fleet[flight.type].flight.map(member => [member.label, flight.crew[member.id]]);
   const international = flight.international ? ' · ' + [...new Set(flight.legs.flatMap(leg => [leg.origin.country, leg.destination.country]))].join(' → ') : '';
-  const rehearsalLink = flight.id === 'DEMO747' && !teamSession ?
-    '<button class="action primary" type="button" data-calendar-rehearsal>Открыть рабочее место DEMO 747</button>' : '';
-  calendarDetails.innerHTML =
+  const sections = [['calendar-overview', 'Сводка'], ['calendar-route', 'Маршрут и погода'], ['calendar-documents', 'Документы'], ['calendar-roster', 'Экипаж'], ['calendar-review', 'Итоги']];
+  calendarDetails.innerHTML = '<section class="calendar-surface">' +
     '<button class="action calendar-back" type="button" data-calendar-back>← К календарю</button>' +
-    '<h3 tabindex="-1" id="calendar-flight-title">' + flightLabel(flight.id) + ' · ' + calendarSummaryName(flight) + '</h3>' +
+    '<header class="calendar-flight-header"><h1 tabindex="-1" id="calendar-flight-title">' + flightLabel(flight.id) + ' · ' + calendarSummaryName(flight) + '</h1>' +
     '<p class="calendar-meta">' + calendarTag(flight) + '<span>' + calendarDayText(flight.date) + ' · ' + fleet[flight.type].type + ' · борт ' + flight.board + international + '</span></p>' +
-    '<p><strong>' + flight.profile.mission + '.</strong> ' + flight.profile.focus + '</p>' + rehearsalLink +
+    '</header><nav class="calendar-section-nav" aria-label="Разделы рейса">' + sections.map(([id, label]) =>
+      '<button class="action" type="button" data-calendar-section="' + id + '">' + label + '</button>').join('') + '</nav>' +
+    '<section class="calendar-section" id="calendar-overview"><h2>Сводка рейса</h2><p><strong>' + flight.profile.mission + '.</strong> ' + flight.profile.focus + '</p>' +
     '<div class="calendar-leg-metrics"><span><small>Явка, UTC</small><strong>' + calendarUtc(flight.report, flight) + '</strong></span>' +
     '<span><small>Окончание работ, UTC</small><strong>' + calendarUtc(flight.end, flight) + '</strong></span>' +
-    '<span><small>Плановая смена</small><strong>' + dutyDuration(calendarMinutes(flight.report, flight.end)) + '</strong></span></div>' +
-    '<section class="calendar-section" id="calendar-leg-view" aria-label="Маршрут и документы"></section>' +
-    calendarActual(flight) + calendarInternational(flight) +
-    '<section class="calendar-section"><h3>Состав по назначению штаба</h3>' + table(['Должность', 'Учебный участник'], names, 'Лётный экипаж') +
-    (fleet[flight.type].technical.length ? '<p class="hint">Техническое сопровождение · ' + fleet[flight.type].technical.length + ' по заданию.' : '') + '</section>';
+    '<span><small>Плановая смена</small><strong>' + dutyDuration(calendarMinutes(flight.report, flight.end)) + '</strong></span></div></section>' +
+    '<section class="calendar-section" id="calendar-route"><h2>Маршрут и погода</h2><div id="calendar-leg-view"></div></section>' +
+    '<section class="calendar-section" id="calendar-documents"></section>' + calendarInternational(flight) +
+    '<section class="calendar-section" id="calendar-roster"><h2>Экипаж</h2>' + table(['Должность', 'Учебный участник'], names, 'Состав по назначению штаба') +
+    (fleet[flight.type].technical.length ? '<p class="hint">Техническое сопровождение · ' + fleet[flight.type].technical.length + ' по заданию.' : '') + '</section>' +
+    calendarActual(flight) + '</section>';
   renderCalendarLeg();
-  calendarDialog.scrollTop = 0;
-  document.getElementById('calendar-flight-title').focus({ preventScroll: true });
 }
 
 function downloadCalendarDocument(kind) {
@@ -255,22 +255,112 @@ document.getElementById('calendar-type').insertAdjacentHTML('beforeend', Object.
 const calendarPeople = [...new Set(calendarFlights.flatMap(flight => Object.values(flight.crew)))].sort((a, b) => a.localeCompare(b, 'ru'));
 document.getElementById('calendar-person').insertAdjacentHTML('beforeend', calendarPeople.map(name => '<option>' + name + '</option>').join(''));
 
-document.getElementById('open-calendar').addEventListener('click', () => {
-  calendarList.hidden = false;
-  calendarDetails.hidden = true;
-  renderCalendarList();
-  calendarDialog.showModal();
-  calendarDialog.scrollTop = 0;
+const calendarLauncher = document.getElementById('open-calendar');
+let localCalendarParams = null;
+
+function showCalendarPage({ focus = true, openRehearsal = false } = {}) {
+  const params = localCalendarParams ?? new URLSearchParams(location.search);
+  const roomFlight = teamSession ? view.flightId : null;
+  const { screen, flight } = location.hash.startsWith('#team=') ? { screen: 'workspace' } : readCalendarPage(params, roomFlight);
+  calendarPage.hidden = screen !== 'calendar';
+  calendarDetails.hidden = screen !== 'flight';
+  calendarLauncher.textContent = screen === 'rehearsal' ? '← К календарю' : 'Календарь рейсов';
+  window.scrollTo(0, 0);
+
+  if (screen === 'flight') {
+    document.documentElement.dataset.calendarPage = 'flight';
+    document.title = flightLabel(flight.id) + ' · Электронный рейс';
+    renderCalendarFlight(flight);
+    if (focus) document.getElementById('calendar-flight-title').focus({ preventScroll: true });
+    return;
+  }
+  selectedCalendarFlight = null;
+  if (screen === 'calendar') {
+    document.documentElement.dataset.calendarPage = 'list';
+    document.title = 'Календарь рейсов · Crew Flightdesk';
+    renderCalendarList();
+    const previous = previousCalendarFlight && document.getElementById(previousCalendarFlight.list)
+      .querySelector('[data-calendar-flight="' + previousCalendarFlight.id + '"]');
+    if (focus) (previous || document.getElementById('calendar-title')).focus({ preventScroll: !previous });
+    return;
+  }
+
+  delete document.documentElement.dataset.calendarPage;
+  if (screen === 'rehearsal' && !teamSession && view.flightId !== flight.id) {
+    const control = document.getElementById('choose-flight');
+    control.value = flight.id;
+    control.dispatchEvent(new Event('change', { bubbles: true }));
+  } else if (screen === 'rehearsal' && openRehearsal && !isStationRole(teamSession?.role)) {
+    Object.assign(view, { leg: 0, phase: 'briefing', tab: 'overview', mapScope: 'leg', point: null });
+    resetPlannerView();
+    render();
+  } else {
+    const name = isStationRole(teamSession?.role) ? memberLabel(view.type, teamSession.role) : 'Электронный рейс';
+    document.title = name + ' · ' + flightLabel(view.flightId);
+    requestAnimationFrame(renderMaps);
+  }
+  if (focus) {
+    const title = document.getElementById(isStationRole(teamSession?.role) ? 'station-desk' : 'route-title');
+    title.tabIndex = -1;
+    title.focus({ preventScroll: true });
+  }
+}
+
+function navigateCalendar(screen, flightId) {
+  const url = new URL(location.href);
+  url.searchParams.delete('screen');
+  url.searchParams.delete('flight');
+  if (screen === 'calendar') url.searchParams.set('screen', 'calendar');
+  if (flightId) url.searchParams.set('flight', flightId);
+  if (location.protocol === 'file:') localCalendarParams = url.searchParams;
+  else if (url.href !== location.href) history.pushState(null, '', url.pathname + url.search + url.hash);
+  showCalendarPage({ openRehearsal: Boolean(flightId) });
+}
+
+calendarLauncher.addEventListener('click', () => navigateCalendar('calendar'));
+window.addEventListener('popstate', () => showCalendarPage());
+
+document.addEventListener('change', event => {
+  if (event.target.id !== 'choose-flight' || teamSession || view.flightId === 'DEMO747') return;
+  const url = new URL(location.href);
+  const params = localCalendarParams ?? url.searchParams;
+  if (params.get('flight') !== 'DEMO747') return;
+  params.delete('flight');
+  if (!localCalendarParams) history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+  calendarLauncher.textContent = 'Календарь рейсов';
 });
 
-calendarDialog.addEventListener('close', () => {
-  selectedCalendarFlight = null;
+document.addEventListener('team-session-change', () => {
+  if ((localCalendarParams ?? new URLSearchParams(location.search)).get('flight') === 'DEMO747') showCalendarPage({ focus: false });
 });
+
 calendarForm.addEventListener('submit', event => event.preventDefault());
 calendarForm.addEventListener('input', renderCalendarList);
 window.addEventListener('resize', drawCalendarMap);
 
-calendarDialog.addEventListener('click', event => {
+calendarPage.addEventListener('click', event => {
+  const node = event.target.closest('button');
+  if (!node) return;
+  const { calendarDate, calendarFlight } = node.dataset;
+  if (calendarDate) {
+    const dateInput = document.getElementById('calendar-date');
+    dateInput.value = dateInput.value === calendarDate ? '' : calendarDate;
+    renderCalendarList();
+    calendarPage.querySelector('[data-calendar-date="' + calendarDate + '"]').focus({ preventScroll: true });
+  }
+  if (node.hasAttribute('data-calendar-reset')) {
+    calendarForm.reset();
+    previousCalendarFlight = null;
+    renderCalendarList();
+  }
+  if (calendarFlight) {
+    previousCalendarFlight = { id: calendarFlight, list: node.closest('#calendar-results') ? 'calendar-results' : 'calendar-featured' };
+    navigateCalendar('flight', calendarFlight);
+  }
+  if (node.hasAttribute('data-calendar-workspace')) navigateCalendar('workspace');
+});
+
+calendarDetails.addEventListener('click', event => {
   const node = event.target.closest('button');
   if (event.target.id === 'calendar-map' && calendarMapState) {
     const bounds = event.target.getBoundingClientRect();
@@ -278,26 +368,16 @@ calendarDialog.addEventListener('click', event => {
     if (marker) { calendarMapPoint = marker.key; drawCalendarMap(); }
   }
   if (!node) return;
-  const { calendarDate, calendarFlight, calendarLeg, calendarPoint, calendarZoom, calendarDownload } = node.dataset;
-  if (calendarDate) {
-    const dateInput = document.getElementById('calendar-date');
-    dateInput.value = dateInput.value === calendarDate ? '' : calendarDate;
-    renderCalendarList();
-    calendarDialog.querySelector('[data-calendar-date="' + calendarDate + '"]').focus({ preventScroll: true });
-  }
-  if (node.hasAttribute('data-calendar-reset')) {
-    calendarForm.reset();
-    renderCalendarList();
-  }
-  if (calendarFlight) {
-    previousCalendarButton = node;
-    renderCalendarFlight(calendarFlights.find(flight => flight.id === calendarFlight));
-  }
+  const { calendarLeg, calendarPoint, calendarZoom, calendarDownload, calendarSection } = node.dataset;
   if (node.hasAttribute('data-calendar-back')) {
-    selectedCalendarFlight = null;
-    calendarList.hidden = false;
-    calendarDetails.hidden = true;
-    previousCalendarButton?.focus();
+    navigateCalendar('calendar');
+    return;
+  }
+  if (calendarSection) {
+    const heading = document.getElementById(calendarSection).querySelector('h2');
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
   }
   if (calendarLeg !== undefined) {
     calendarLegIndex = Number(calendarLeg);
@@ -316,10 +396,7 @@ calendarDialog.addEventListener('click', event => {
     drawCalendarMap();
   }
   if (calendarDownload) downloadCalendarDocument(calendarDownload);
-  if (node.hasAttribute('data-calendar-rehearsal') && !teamSession) {
-    calendarDialog.close();
-    const flightControl = document.getElementById('choose-flight');
-    flightControl.value = 'DEMO747';
-    flightControl.dispatchEvent(new Event('change', { bubbles: true }));
-  }
 });
+
+document.querySelector('.appearance').addEventListener('click', () => requestAnimationFrame(drawCalendarMap));
+if (location.search && !location.hash.startsWith('#team=')) showCalendarPage({ focus: false });

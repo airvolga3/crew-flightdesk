@@ -261,13 +261,14 @@ dialog form { margin-top: 18px; }
 </main>
 <main class="shell" id="station-desk" hidden></main>
 <div class="sr" id="feedback" aria-live="polite" aria-atomic="true"></div>
-<dialog id="calendar-dialog" aria-labelledby="calendar-title">
+<main class="shell calendar-page" id="calendar-page" aria-labelledby="calendar-title" hidden>
+  <section class="calendar-surface">
   <header class="calendar-header">
-    <h2 id="calendar-title">Календарь рейсов</h2>
-    <form method="dialog"><button type="submit" class="action">Закрыть</button></form>
+    <h1 id="calendar-title" tabindex="-1">Календарь рейсов</h1>
+    <button type="button" class="action" data-calendar-workspace>К рабочему месту</button>
   </header>
   <div id="calendar-list-view">
-    <p class="hint">Январь 2027 · учебное расписание. Дата рейса и явка в UTC.</p>
+    <p class="hint">Январь 2027 · учебное расписание. Выберите рейс, чтобы открыть его страницу. Дата и явка в UTC.</p>
     <form id="calendar-filters" class="calendar-filters" role="search" aria-label="Фильтры рейсов">
       <label>Дата<input type="date" name="date" id="calendar-date"></label>
       <label>Номер рейса<input type="search" name="number" placeholder="DEMO 747"></label>
@@ -289,8 +290,9 @@ dialog form { margin-top: 18px; }
       </section>
     </div>
   </div>
-  <div id="calendar-detail" hidden></div>
-</dialog>
+  </section>
+</main>
+<main class="shell calendar-page" id="calendar-detail" aria-labelledby="calendar-flight-title" hidden></main>
 <dialog id="document-dialog" class="doc-dialog" aria-labelledby="document-title">
   <div id="document-detail"></div>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть документ</button><a class="action download" id="download-document" download>Скачать документ</a><button type="button" class="action primary" data-ofp-confirm id="confirm-current-ofp" hidden>Подтвердить этот OFP</button></form>

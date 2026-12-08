@@ -191,6 +191,7 @@ function enterTeam(connection, snapshot, connected = true) {
     point: null, mapScope: 'leg' });
   rememberTeam();
   applyTeamSnapshot(teamSession, snapshot, true, connected);
+  document.dispatchEvent(new Event('team-session-change'));
   teamDialogBody();
   if (!isStationRole(teamSession.role)) void loadTeamJournal(teamSession);
   scheduleTeamPoll();
@@ -212,6 +213,7 @@ function leaveTeam(message = 'Вы вышли из учебной комнаты
   soloView = null;
   rememberTeam();
   render();
+  document.dispatchEvent(new Event('team-session-change'));
   teamDialogBody();
   teamMessage(message);
 }

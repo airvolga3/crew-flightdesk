@@ -361,7 +361,7 @@ function render() {
   byId('active-flight').textContent = flight;
   byId('route-title').textContent = aircraft;
   byId('flight-footer').textContent = flight + ' · два плеча';
-  document.title = 'Электронный рейс · ' + flight;
+  if (!document.documentElement.dataset.calendarPage) document.title = 'Электронный рейс · ' + flight;
   const leg = legs[view.leg];
   const offline = !model.dispatch && !model.device.online;
   byId('route-active').textContent = leg.origin + ' → ' + leg.destination;
