@@ -87,6 +87,13 @@ function activeCalendarActor() {
   };
 }
 
+function rememberCalendarActor() {
+  const next = activeCalendarActor();
+  if (JSON.stringify(calendarActor) !== JSON.stringify(next)) previousCalendarFlight = null;
+  calendarActor = next;
+  calendarSessionWrite(calendarSessionActorKey, next);
+}
+
 function calendarRoomRecord() {
   if (!teamSession) return null;
   const own = calendarFlights.find(flight => flight.id === view.flightId);
@@ -162,10 +169,7 @@ const calendarPeople = [...new Set(calendarFlights.flatMap(flight => Object.valu
 document.getElementById('calendar-person').insertAdjacentHTML('beforeend', calendarPeople.map(name => '<option>' + name + '</option>').join(''));
 
 calendarLauncher.addEventListener('click', () => {
-  const next = activeCalendarActor();
-  if (JSON.stringify(calendarActor) !== JSON.stringify(next)) previousCalendarFlight = null;
-  calendarActor = next;
-  calendarSessionWrite(calendarSessionActorKey, calendarActor);
+  rememberCalendarActor();
   restoreCalendarFilters();
   if (location.protocol !== 'file:') {
     const url = updateCalendarUrl('calendar');
@@ -196,11 +200,19 @@ window.addEventListener('popstate', () => {
 });
 
 document.addEventListener('team-session-change', () => {
-  if (!currentCalendarScreen || (!teamSession && !calendarActor?.room)) return;
-  calendarActor = activeCalendarActor();
-  calendarSessionWrite(calendarSessionActorKey, calendarActor);
+  if (!teamSession && !calendarActor?.room) return;
+  rememberCalendarActor();
+  if (!currentCalendarScreen) return;
   restoreCalendarFilters();
   showCalendarList();
+});
+
+document.addEventListener('change', event => {
+  if (!teamSession && ['choose-role', 'choose-flight'].includes(event.target.id)) rememberCalendarActor();
+});
+
+document.addEventListener('click', event => {
+  if (!teamSession && event.target.closest('[data-action="show-ground"]') && view.role === 'ground') rememberCalendarActor();
 });
 
 calendarForm.addEventListener('submit', event => event.preventDefault());
