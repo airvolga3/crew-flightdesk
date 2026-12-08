@@ -6,9 +6,9 @@ from hashlib import sha256
 project = Path(__file__).resolve().parent
 root = project / 'src'
 docs = project / 'docs'
-scripts = ['flight-data.js','documents.js','model.js','map-base.js','map.js',
+scripts = ['flight-data.js','calendar-data.js','documents.js','model.js','map-base.js','map.js',
            'journey-model.js','archive-model.js','aircraft-handover.js','duty-schedule.js','briefing-decisions.js','preflight-checklist.js','planner-model.js','crew-storage.js','crew-desk.js','archive-ui.js','fuel-order-ui.js',
-           'map-interaction.js','planner-ui.js','route-proposal-ui.js','role-briefing.js','team-sync.js','team-journal.js','tech-journal-ui.js','tech-handover-ui.js','station-ui.js','ui.js']
+           'map-interaction.js','planner-ui.js','route-proposal-ui.js','role-briefing.js','team-sync.js','team-journal.js','tech-journal-ui.js','tech-handover-ui.js','station-ui.js','ui.js','calendar-ui.js']
 def encoded_asset(name, media_type):
     encoded = b64encode((root/name).read_bytes()).decode('ascii')
     return f'url(data:{media_type};base64,{encoded})'
@@ -28,7 +28,8 @@ head = ((root/'header.html').read_text()
         .replace('CREW_PLEX_ROMAN', encoded_asset('fonts/ibm-plex-sans-roman.woff2', 'font/woff2'))
         .replace('/* CREW_VISUAL_THEME */',(root/'visual-theme.css').read_text())
         .replace('/* CREW_WINTER_THEME */',winter)
-        .replace('/* CREW_PLANNER */',(root/'planner.css').read_text()))
+        .replace('/* CREW_PLANNER */',(root/'planner.css').read_text())
+        .replace('/* CREW_CALENDAR */',(root/'calendar.css').read_text()))
 body = '\n'.join((root/file).read_text() for file in scripts)
 for name in ['FLIGHTDESK_SYNC_API', 'FLIGHTDESK_TEAM_PORTAL']:
     body = body.replace(f"'__{name}__'", dumps(environ.get(name, '').rstrip('/')))

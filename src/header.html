@@ -212,6 +212,7 @@ dialog form { margin-top: 18px; }
 /* CREW_VISUAL_THEME */
 /* CREW_WINTER_THEME */
 /* CREW_PLANNER */
+/* CREW_CALENDAR */
 </style>
 </head>
 <body>
@@ -227,7 +228,7 @@ dialog form { margin-top: 18px; }
   </div>
 </header>
 <main class="shell" id="app-shell">
-  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
+  <div class="training"><strong>Учебная демоверсия</strong><span>Вымышленные данные. Для разбора сценариев на земле.</span><button type="button" id="open-calendar" class="action primary">Календарь рейсов</button><span id="storage-status" class="store-status" role="status"></span><button type="button" id="open-team" class="action">Общий рейс</button><span id="team-status" role="status"></span><span id="team-message" role="status"></span></div>
   <section class="route" aria-labelledby="route-title">
     <div class="route-copy">
       <div class="flight-meta"><strong id="active-flight"></strong><span>18 января 2027 · UTC</span></div>
@@ -260,6 +261,36 @@ dialog form { margin-top: 18px; }
 </main>
 <main class="shell" id="station-desk" hidden></main>
 <div class="sr" id="feedback" aria-live="polite" aria-atomic="true"></div>
+<dialog id="calendar-dialog" aria-labelledby="calendar-title">
+  <header class="calendar-header">
+    <h2 id="calendar-title">Календарь рейсов</h2>
+    <form method="dialog"><button type="submit" class="action">Закрыть</button></form>
+  </header>
+  <div id="calendar-list-view">
+    <p class="hint">Январь 2027 · учебное расписание. Дата рейса и явка в UTC.</p>
+    <form id="calendar-filters" class="calendar-filters" role="search" aria-label="Фильтры рейсов">
+      <label>Дата<input type="date" name="date" id="calendar-date"></label>
+      <label>Номер рейса<input type="search" name="number" placeholder="DEMO 747"></label>
+      <label>Тип ВС<select id="calendar-type" name="type"><option value="">Все типы</option></select></label>
+      <label>Статус<select name="status"><option value="">Все статусы</option><option value="planned">Запланирован</option><option value="active">В работе</option><option value="completed">Выполнен</option></select></label>
+      <label>Участник<select id="calendar-person" name="person"><option value="">Весь экипаж</option></select></label>
+      <div class="calendar-filter-actions"><label><input type="checkbox" name="international"> Международные</label><button type="button" class="action" data-calendar-reset>Сбросить</button></div>
+    </form>
+    <div class="calendar-columns">
+      <aside class="calendar-sidebar" aria-label="Даты и подробные сценарии">
+        <h3>Январь 2027</h3>
+        <div id="calendar-month"></div>
+        <h3>Сценарии по типам ВС</h3>
+        <div id="calendar-featured" class="calendar-featured"></div>
+      </aside>
+      <section class="calendar-results" aria-label="Список рейсов">
+        <p id="calendar-count" class="hint" role="status"></p>
+        <div id="calendar-results"></div>
+      </section>
+    </div>
+  </div>
+  <div id="calendar-detail" hidden></div>
+</dialog>
 <dialog id="document-dialog" class="doc-dialog" aria-labelledby="document-title">
   <div id="document-detail"></div>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть документ</button><a class="action download" id="download-document" download>Скачать документ</a><button type="button" class="action primary" data-ofp-confirm id="confirm-current-ofp" hidden>Подтвердить этот OFP</button></form>
