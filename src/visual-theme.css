@@ -386,6 +386,13 @@ dialog::backdrop { background: #081810bb; }
 }
 .duty-time { color: var(--teal); font-weight: 600; font-variant-numeric: tabular-nums; }
 .duty-timeline p { margin: 2px 0 0; }
+.crew-logistics-time time, .crew-logistics-time small { display: block; }
+.crew-logistics-time small { color: var(--muted); font-weight: 500; }
+.crew-logistics-contact { margin-top: 12px; }
+.crew-logistics-contact .action { margin-top: 7px; }
+@media (min-width: 581px) {
+  .crew-logistics-timeline > li { grid-template-columns: minmax(0, 155px) minmax(0, 1fr); }
+}
 .duty-actual { display: block; margin-top: 3px; color: var(--teal); }
 @media (max-width: 470px) {
   .duty-timeline > li { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }

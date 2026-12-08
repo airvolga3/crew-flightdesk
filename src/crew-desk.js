@@ -1,5 +1,5 @@
 const phases = {
-  schedule: 'График экипажа', briefing: 'Брифинг', preparation: 'Задание и топливо',
+  schedule: 'График экипажа', logistics: 'Трансфер и размещение', briefing: 'Брифинг', preparation: 'Задание и топливо',
   airborne: 'Бортжурнал', archive: 'Архив', review: 'Итоги',
 };
 const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -214,18 +214,19 @@ function reviewPane(model,index) {
       (teamSession ? closeDraft : '') + formMessage + '</form>' : (trip.debrief ? textBlock(escapeText(trip.debrief)) : '')) + '</section>';
 }
 
-const panes = { schedule: dutyPane, preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
+const panes = { schedule: dutyPane, logistics: crewLogisticsPane, preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
 
 function renderJourney(model) {
   const { trip, pack, basis } = journeyContext(model);
   const changed = trip.basis && (basis.version !== pack.number || basis.aircraft !== pack.aircraft);
   const comparisonNotice = changed ? notice('Факт связан с исходным пакетом',
     'Версия v' + basis.version + ' · ' + basis.aircraft + '. На устройстве пакет v' + pack.number + ' · ' + pack.aircraft + '.','info') : '';
-  const context = view.phase === 'schedule' ? flightLabel(view.flightId) + ' · рабочая смена' :
+  const wholeFlight = view.phase === 'schedule' || view.phase === 'logistics';
+  const context = wholeFlight ? flightLabel(view.flightId) + ' · ' + (view.phase === 'schedule' ? 'рабочая смена' : 'до и после рейса') :
     'Плечо ' + (view.leg + 1) + ' · ' + legs[view.leg].origin + ' → ' + legs[view.leg].destination;
   byId('content').innerHTML = '<div class="content-heading"><div><h2>' + phases[view.phase] + '</h2><p class="hint">' +
     context + '</p></div></div>' +
-    packageNotice(model) + (view.phase === 'schedule' ? '' : comparisonNotice) + panes[view.phase](model,view.leg);
+    packageNotice(model) + (wholeFlight ? '' : comparisonNotice) + panes[view.phase](model,view.leg);
 }
 
 function journeySidebar(model) {

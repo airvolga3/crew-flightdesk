@@ -16,7 +16,7 @@ assert.equal(filterCalendar({ date: '2027-01-18', number: 'demo 747' })[0].id, '
 for (const type of Object.keys(fleet)) assert.equal(filterCalendar({type}).length, 8);
 for (const flight of calendarFlights) {
   assert.equal(Boolean(flight.actual), flight.status === 'completed');
-  assert.equal(Object.keys(flight.crew).length, fleet[flight.type].flight.length);
+  assert.equal(Object.keys(flight.crew).length, members(flight.type).length);
   assert.ok(flight.legs.length >= 1);
   assert.equal(flight.international, new Set(flight.legs.flatMap(leg => [leg.origin.country, leg.destination.country])).size > 1);
   for (const leg of flight.legs) {

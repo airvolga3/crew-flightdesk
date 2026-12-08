@@ -180,7 +180,7 @@ function dutyPane(model) {
     '</dd><span>' + dutyWindow(plan.report, plan.finish) + ' UTC</span></div>' +
     '<div><dt>В воздухе</dt><dd>' + dutyDuration(plan.airborne) + '</dd><span>По OFP</span></div>' +
     '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>По рейсу</span></div></dl>' +
-    dutyProgress(type, steps, own) +
+    crewLogisticsPreview(type) + dutyProgress(type, steps, own) +
     '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. ' +
     (own ? 'Отмечайтесь после каждого шага. Фиксируется время отметки. ' : '') +
     (teamSession ? (teamSession.connected ? 'Отметки видны участникам общего рейса. ' : 'Показаны сохранённые отметки. Для новой отметки нужна связь. ') : '') +

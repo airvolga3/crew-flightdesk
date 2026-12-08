@@ -38,7 +38,8 @@ function calendarFlightRow(flight) {
   return '<li><button type="button" class="calendar-flight-row" data-calendar-flight="' + flight.id + '">' +
     '<span class="calendar-flight-number"><strong>' + flightLabel(flight.id) + '</strong><small>' + fleet[flight.type].type + '</small></span>' +
     '<span class="calendar-flight-route"><strong>' + calendarSummaryName(flight) + '</strong><small>Явка ' + calendarUtc(flight.report, flight) +
-    ' · прибытие ' + calendarUtc(final.onblock, flight) + ' UTC' + via + '</small></span>' +
+    ' · прибытие ' + calendarUtc(final.onblock, flight) + ' UTC' + via + '</small>' +
+    (flight.profile?.positioning ? '<small>Служебный перелёт к месту вылета накануне</small>' : '') + '</span>' +
     '<span class="calendar-flight-status">' + calendarTag(flight) + (flight.international ? '<small>Международный</small>' : '') +
     '<small class="calendar-open-label">Открыть рейс →</small></span></button></li>';
 }

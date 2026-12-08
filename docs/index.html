@@ -692,6 +692,13 @@ dialog::backdrop { background: #081810bb; }
 }
 .duty-time { color: var(--teal); font-weight: 600; font-variant-numeric: tabular-nums; }
 .duty-timeline p { margin: 2px 0 0; }
+.crew-logistics-time time, .crew-logistics-time small { display: block; }
+.crew-logistics-time small { color: var(--muted); font-weight: 500; }
+.crew-logistics-contact { margin-top: 12px; }
+.crew-logistics-contact .action { margin-top: 7px; }
+@media (min-width: 581px) {
+  .crew-logistics-timeline > li { grid-template-columns: minmax(0, 155px) minmax(0, 1fr); }
+}
 .duty-actual { display: block; margin-top: 3px; color: var(--teal); }
 @media (max-width: 470px) {
   .duty-timeline > li { grid-template-columns: minmax(0, 1fr); row-gap: 1px; }
@@ -1599,7 +1606,7 @@ const calendarRehearsalLegs = routes.map(route => {
 
 const calendarProfiles = {
   il76: [
-    { id: 'northern', cargo: 27100, mission: 'Оборудование для северной станции', focus: 'Навигационный журнал штурмана, снег на техпосадке и сверка остатка топлива.',
+    { id: 'northern', positioning: true, cargo: 27100, mission: 'Оборудование для северной станции', focus: 'Навигационный журнал штурмана, снег на техпосадке и сверка остатка топлива.',
       legs: [
         calendarCorridor('polar', 'taiga', 'tundra', 125, [['Д-С11', 'Полюс', 65.5, 41.0], ['Д-С12', 'Ледовый', 64.8, 48.6], ['Д-С13', 'Рубеж', 63.2, 56.0]]),
         calendarCorridor('taiga', 'yenisei', 'cedar', 136, [['Д-С21', 'Кромка', 61.6, 70.0], ['Д-С22', 'Сосна', 60.8, 79.0], ['Д-С23', 'Омут', 60.3, 86.0]]),
@@ -1608,7 +1615,7 @@ const calendarProfiles = {
       legs: [calendarCorridor('volga', 'ridge', 'glacier', 124, [['Д-Г11', 'Заволжье', 51.6, 56.8], ['Д-Г12', 'Меридиан', 48.9, 63.5], ['Д-Г13', 'Гряда', 45.5, 70.4]])] },
   ],
   an124: [
-    { id: 'caspian', cargo: 78500, mission: 'Крупногабаритный энергетический модуль', focus: 'План связи бортрадиста, техпосадка и координация рампы с технической командой.',
+    { id: 'caspian', positioning: true, cargo: 78500, mission: 'Крупногабаритный энергетический модуль', focus: 'План связи бортрадиста, техпосадка и координация рампы с технической командой.',
       legs: [
         calendarCorridor('volga', 'caspian', 'plateau', 82, [['Д-К11', 'Перелесок', 50.4, 49.6], ['Д-К12', 'Берег', 47.3, 50.5]]),
         calendarCorridor('caspian', 'oasis', 'valley', 88, [['Д-К21', 'Коса', 43.4, 55.1], ['Д-К22', 'Пески', 41.9, 60.2]]),
@@ -1628,7 +1635,7 @@ const calendarProfiles = {
   b747: [
     { id: '747-rehearsal', cargo: 22400, mission: 'Магистральный грузовой чартер', focus: 'Уточнение документа в архиве и снятие учебного ULD на втором плече.',
       legs: calendarRehearsalLegs },
-    { id: 'pacific', cargo: 68200, mission: 'Магистральная перевозка контейнеров ULD', focus: 'Ночное плечо, прибытие по местному времени и передача борта на зарубежной станции.',
+    { id: 'pacific', positioning: true, cargo: 68200, mission: 'Магистральная перевозка контейнеров ULD', focus: 'Ночное плечо, прибытие по местному времени и передача борта на зарубежной станции.',
       legs: [calendarCorridor('pacific', 'gulf', 'delta', 238, [['Д-В11', 'Прибой', 37.7, 127.0], ['Д-В12', 'Пролив', 31.7, 121.8], ['Д-В13', 'Южная дуга', 24.9, 114.2]])] },
   ],
 };
@@ -1676,7 +1683,7 @@ function buildCalendarFlight(series, group, number, date, status, index, feature
   const countryCount = new Set(legs.flatMap(leg => [leg.origin.country, leg.destination.country])).size;
   const report = calendarOffset(firstOffblock, rehearsal ? -100 : type === 'an124' ? -120 : -85);
   const end = calendarOffset(legs.at(-1).onblock, rehearsal ? 65 : 45);
-  const crew = Object.fromEntries(fleet[type].flight.map(({ id }) => [id, assignment.crew[id]]));
+  const crew = { ...assignment.crew };
   if (!featured && index % 2 === 0) {
     const [captain, firstOfficer] = calendarRelief[group];
     Object.assign(crew, { captain, firstOfficer });
@@ -6047,7 +6054,7 @@ function dutyPane(model) {
     '</dd><span>' + dutyWindow(plan.report, plan.finish) + ' UTC</span></div>' +
     '<div><dt>В воздухе</dt><dd>' + dutyDuration(plan.airborne) + '</dd><span>По OFP</span></div>' +
     '<div><dt>От колодок до колодок</dt><dd>' + dutyDuration(plan.block) + '</dd><span>По рейсу</span></div></dl>' +
-    dutyProgress(type, steps, own) +
+    crewLogisticsPreview(type) + dutyProgress(type, steps, own) +
     '<p class="hint duty-note">Учебный график лётного экипажа на ' + demoDay + '. Все часы указаны в UTC. ' +
     (own ? 'Отмечайтесь после каждого шага. Фиксируется время отметки. ' : '') +
     (teamSession ? (teamSession.connected ? 'Отметки видны участникам общего рейса. ' : 'Показаны сохранённые отметки. Для новой отметки нужна связь. ') : '') +
@@ -6122,6 +6129,136 @@ function dutyReport(plan, type) {
           escapeText(memberName(type, member.id)) + ' · ' + dutyCheckinTime(marks[dutyStepKey(row)][member.id])).join('<br>') || '—',
       ] : [])])),
       'От явки до передачи итогов') + '</section>';
+}
+
+function crewLogisticsPlan(flight) {
+  const first = flight.legs[0];
+  const last = flight.legs.at(-1);
+  const origin = first.origin;
+  const destination = last.destination;
+  const routeNumber = flight.id.replace('DEMO', '');
+  const reposition = flight.profile?.positioning;
+  const outHotel = 'Гостиница «Экипаж · ' + origin.name + '»';
+  const inHotel = 'Гостиница «Экипаж · ' + destination.name + '»';
+  const outHotelAddress = 'Учебный адрес: Терминальная ул., 1';
+  const inHotelAddress = 'Учебный адрес: Перронная ул., 7';
+  const vehicle = suffix => 'Микроавтобус экипажа DEMO VAN-' + routeNumber + '-' + suffix;
+  const event = (id, label, at, station, location, detail) => ({ id, label, at, station, location, detail });
+  const shifted = (reference, minutes) => calendarOffset(reference, minutes);
+  const atReport = (id, label, minutes, location, detail) =>
+    event(id, label, shifted(flight.report, minutes), origin, location, detail);
+  const atEnd = (id, label, minutes, location, detail) =>
+    event(id, label, shifted(flight.end, minutes), destination, location, detail);
+  const outTicket = 'DEMO-P' + routeNumber + '-OUT';
+  const returnTicket = 'DEMO-P' + routeNumber + '-BACK';
+  const priorDate = shifted(flight.report, -24 * 60).slice(0, 10);
+  const priorLanding = priorDate + 'T13:40:00.000Z';
+  const home = { name: 'База экипажа', zone: 'Europe/Moscow' };
+  const boarding = reposition ? [
+    event('positioning-out', 'Сбор на служебный перелёт', shifted(priorLanding, -220), home, 'Базовый аэропорт · зал вылета экипажей',
+      'Место регистрации — стойка Crew. Учебный билет ' + outTicket + ' до станции «' + origin.name + '».'),
+    event('positioning-departure', 'Вылет пассажирским рейсом', shifted(priorLanding, -160), home, 'Базовый аэропорт · учебный выход B4',
+      'Перелёт до места начала задания. Прибытие и встреча указаны по местному времени станции.'),
+    event('positioning-arrival', 'Встреча в аэропорту вылета', shifted(priorLanding, 25), origin, 'Зал прилёта · стойка Crew',
+      'Встречает координатор транспорта. ' + vehicle('A') + ' до гостиницы.'),
+    event('origin-hotel', 'Размещение перед рейсом', shifted(priorLanding, 60), origin, outHotel + ' · ' + outHotelAddress,
+      'На стойке регистрации — список экипажа по номеру рейса. Размещение и завтрак по заявке компании.'),
+    atReport('origin-meal', 'Завтрак или питание с собой', -95, outHotel + ' · ресторан у стойки регистрации',
+      'Завтрак включён в учебную заявку. При раннем выезде заберите ланч-бокс на стойке.'),
+    atReport('origin-checkout', 'Выезд из гостиницы', -55, outHotel + ' · стойка регистрации',
+      'Сдайте ключ и проверьте багаж. Сбор в лобби за 10 минут до выезда.'),
+  ] : [
+    atReport('origin-meal', 'Питание перед явкой', -75, 'Экипажный центр · стойка питания',
+      'Доступен учебный завтрак или ланч-бокс по заявке компании.'),
+  ];
+  boarding.push(
+    atReport('origin-transfer', 'Трансфер в аэропорт вылета', -45, reposition ? outHotel + ' · лобби' : 'Экипажный центр · вход Б',
+      vehicle('B') + '. Пункт высадки — служебный вход терминала «' + origin.name + '».'),
+    atReport('origin-terminal', 'Прибытие в терминал', -15, origin.name + ' · служебный вход терминала',
+      'Пройдите к стойке экипажей. Координатор сообщит выход и точку встречи после контроля.'),
+    atReport('origin-report', 'Явка экипажа', 0, origin.name + ' · стойка регистрации экипажей',
+      'С этого места начинается график подготовки к рейсу.'),
+  );
+  if (flight.aircraftTransfer) boarding.push(event('origin-aircraft', 'Выезд от терминала к самолёту', flight.aircraftTransfer.at,
+    origin, 'Терминал · служебный выход экипажей', flight.aircraftTransfer.vehicle + ' до стоянки ВС.'));
+  const transit = flight.legs.slice(0, -1).map((leg, index) => ({
+    title: 'На техпосадке · ' + leg.destination.name,
+    events: [event('transit-meal-' + (index + 1), 'Питание на техпосадке', shifted(leg.onblock, 20), leg.destination,
+      'Стоянка ВС · передача экипажу через агента станции',
+      'Ланч-боксы и питьевая вода доставляются к самолёту. Трансфер с перрона согласовывает координатор станции.')],
+  }));
+  const after = [
+    event('station-meet', 'Встреча после посадки', shifted(last.onblock, 8), destination, destination.name + ' · стоянка ВС',
+      'Встречает агент принимающей станции DEMO HANDLING. Выезд экипажа запланирован после послеполётных работ.'),
+    atEnd('destination-transfer', 'Трансфер из аэропорта в гостиницу', 10, destination.name + ' · выход экипажей № 2',
+      vehicle('C') + '. Агент сопровождает экипаж от стойки встречи к транспорту.'),
+    atEnd('destination-hotel', 'Заселение после рейса', 45, inHotel + ' · ' + inHotelAddress,
+      'На стойке регистрации — список экипажа. Размещение и питание по учебной заявке компании.'),
+    atEnd('destination-meal', 'Питание после заселения', 65, inHotel + ' · ресторан, первый этаж',
+      'Горячее питание по заявке. Если сменился график прибытия, время и способ выдачи уточняет принимающая станция.'),
+  ];
+  const pickup = shifted(after[2].at, 18 * 60 + 10);
+  const returning = [
+    event('hotel-checkout', 'Выезд из гостиницы', shifted(pickup, -10), destination, inHotel + ' · стойка регистрации',
+      'Сдайте ключ и получите питание с собой по заявке. Багаж заберите до сбора.'),
+    event('return-transfer', 'Обратный трансфер в аэропорт', pickup, destination, inHotel + ' · лобби',
+      vehicle('D') + '. Пункт высадки — зал вылета «' + destination.name + '».'),
+    event('return-positioning', 'Сбор на обратный перелёт', shifted(pickup, 55), destination, destination.name + ' · зал вылета, стойка Crew',
+      'Регистрация на служебный перелёт. Учебный билет ' + returnTicket + '.'),
+    event('return-departure', 'Вылет на базу', shifted(pickup, 125), destination, destination.name + ' · учебный выход A2',
+      'Пассажирский перелёт по заявке компании.'),
+  ];
+  return {
+    groups: [{ title: 'До вылета · ' + origin.name, events: boarding }, ...transit,
+      { title: 'После рейса · ' + destination.name, events: after }, { title: 'Возвращение на базу', events: returning }],
+    coordination: 'Дежурный ЦУП и координатор транспорта в служебном канале ' + flightLabel(flight.id) +
+      '. На принимающей станции — агент DEMO HANDLING.',
+  };
+}
+
+function crewLogisticsFlight(type) {
+  const assignment = flightForType(type);
+  const schedule = dutySchedule(type);
+  const stamp = time => demoISO + 'T' + time + ':00.000Z';
+  const aircraftTransfer = { at: stamp(schedule.transferStart), vehicle: schedule.vehicle };
+  if (workspaceFlight?.id === assignment.id) return { ...workspaceFlight, aircraftTransfer };
+  return {
+    id: assignment.id, report: stamp(schedule.report), end: stamp(schedule.finish), aircraftTransfer,
+    legs: legs.map((leg, index) => ({
+      origin: calendarLegacyStations[routes[index].fixes[0]],
+      destination: calendarLegacyStations[routes[index].fixes.at(-1)],
+      onblock: stamp(leg.arrive),
+    })),
+  };
+}
+
+function crewLogisticsTimes(value, station) {
+  const local = new Intl.DateTimeFormat('ru-RU', {
+    day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    timeZoneName: 'shortOffset', timeZone: station.zone,
+  }).format(new Date(value));
+  return '<time datetime="' + value + '">' + local + '</time><small>' + shortUTC(value) + ' UTC</small>';
+}
+
+function crewLogisticsPreview(type) {
+  const flight = crewLogisticsFlight(type);
+  const plan = crewLogisticsPlan(flight);
+  const first = plan.groups[0].events.find(event => event.id === (flight.profile?.positioning ? 'positioning-out' : 'origin-transfer'));
+  return '<div class="duty-preview"><span><strong>' + first.label + '</strong> · ' + shortUTC(first.at) +
+    ' UTC</span><button type="button" class="action" data-phase="logistics">Трансфер и размещение</button></div>';
+}
+
+function crewLogisticsPane(model) {
+  const flight = crewLogisticsFlight(model.pack.type);
+  const plan = crewLogisticsPlan(flight);
+  return '<p class="hint">Учебный план поездки для всех участников этого рейса. Основное время указано по месту события, ниже показано UTC.</p>' +
+    '<p class="crew-logistics-contact"><strong>Координатор.</strong> ' + plan.coordination +
+    ' При переносе рейса, отсутствии машины или изменении размещения свяжитесь с координатором через ЦУП. ' +
+    '<button type="button" class="action" data-doc="contacts">Служебные контакты</button></p>' +
+    plan.groups.map(group => '<section class="duty-group"><h3>' + group.title + '</h3><ol class="duty-timeline crew-logistics-timeline">' +
+      group.events.map(item => '<li><div class="duty-time numeric crew-logistics-time">' + crewLogisticsTimes(item.at, item.station) +
+        '</div><div><strong>' + item.label + '</strong><p>' + item.location + '</p><p class="hint">' + item.detail + '</p></div></li>').join('') +
+      '</ol></section>').join('');
 }
 
 const newBriefingDecision = () => ({ assignment: null, confirmations: [] });
@@ -6640,7 +6777,7 @@ async function attachmentFile(file) {
 }
 
 const phases = {
-  schedule: 'График экипажа', briefing: 'Брифинг', preparation: 'Задание и топливо',
+  schedule: 'График экипажа', logistics: 'Трансфер и размещение', briefing: 'Брифинг', preparation: 'Задание и топливо',
   airborne: 'Бортжурнал', archive: 'Архив', review: 'Итоги',
 };
 const escapeText = value => String(value ?? '').replace(/[&<>"']/g, char => ({
@@ -6855,18 +6992,19 @@ function reviewPane(model,index) {
       (teamSession ? closeDraft : '') + formMessage + '</form>' : (trip.debrief ? textBlock(escapeText(trip.debrief)) : '')) + '</section>';
 }
 
-const panes = { schedule: dutyPane, preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
+const panes = { schedule: dutyPane, logistics: crewLogisticsPane, preparation:preparationPane, airborne:airbornePane, archive:archivePane, review:reviewPane };
 
 function renderJourney(model) {
   const { trip, pack, basis } = journeyContext(model);
   const changed = trip.basis && (basis.version !== pack.number || basis.aircraft !== pack.aircraft);
   const comparisonNotice = changed ? notice('Факт связан с исходным пакетом',
     'Версия v' + basis.version + ' · ' + basis.aircraft + '. На устройстве пакет v' + pack.number + ' · ' + pack.aircraft + '.','info') : '';
-  const context = view.phase === 'schedule' ? flightLabel(view.flightId) + ' · рабочая смена' :
+  const wholeFlight = view.phase === 'schedule' || view.phase === 'logistics';
+  const context = wholeFlight ? flightLabel(view.flightId) + ' · ' + (view.phase === 'schedule' ? 'рабочая смена' : 'до и после рейса') :
     'Плечо ' + (view.leg + 1) + ' · ' + legs[view.leg].origin + ' → ' + legs[view.leg].destination;
   byId('content').innerHTML = '<div class="content-heading"><div><h2>' + phases[view.phase] + '</h2><p class="hint">' +
     context + '</p></div></div>' +
-    packageNotice(model) + (view.phase === 'schedule' ? '' : comparisonNotice) + panes[view.phase](model,view.leg);
+    packageNotice(model) + (wholeFlight ? '' : comparisonNotice) + panes[view.phase](model,view.leg);
 }
 
 function journeySidebar(model) {
@@ -9052,7 +9190,7 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
-    scheduledInternationalOverview(view.leg) +
+    crewLogisticsPreview(pack.type) + scheduledInternationalOverview(view.leg) +
     (teamSession ? dutyReadinessSection(pack.type, view.leg) + fuelOrderPreview(view.leg, model) + routeProposalSection(model, view.leg) : '') +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
@@ -9438,7 +9576,7 @@ document.addEventListener('click', event => {
     document.querySelector('[data-action="' + (action === 'offline' ? 'online' : 'offline') + '"]') ||
     byId('choose-role');
   target?.focus({ preventScroll: true });
-  if (clicked.closest('.role-briefing, .duty-preview, .duty-actions') || phase === 'schedule') byId('content').scrollIntoView({ block:'start' });
+  if (clicked.closest('.role-briefing, .duty-preview, .duty-actions') || ['schedule', 'logistics'].includes(phase)) byId('content').scrollIntoView({ block:'start' });
 });
 
 window.addEventListener('resize', renderMaps);
@@ -9486,7 +9624,8 @@ function calendarFlightRow(flight) {
   return '<li><button type="button" class="calendar-flight-row" data-calendar-flight="' + flight.id + '">' +
     '<span class="calendar-flight-number"><strong>' + flightLabel(flight.id) + '</strong><small>' + fleet[flight.type].type + '</small></span>' +
     '<span class="calendar-flight-route"><strong>' + calendarSummaryName(flight) + '</strong><small>Явка ' + calendarUtc(flight.report, flight) +
-    ' · прибытие ' + calendarUtc(final.onblock, flight) + ' UTC' + via + '</small></span>' +
+    ' · прибытие ' + calendarUtc(final.onblock, flight) + ' UTC' + via + '</small>' +
+    (flight.profile?.positioning ? '<small>Служебный перелёт к месту вылета накануне</small>' : '') + '</span>' +
     '<span class="calendar-flight-status">' + calendarTag(flight) + (flight.international ? '<small>Международный</small>' : '') +
     '<small class="calendar-open-label">Открыть рейс →</small></span></button></li>';
 }

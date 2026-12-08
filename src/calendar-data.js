@@ -51,7 +51,7 @@ const calendarRehearsalLegs = routes.map(route => {
 
 const calendarProfiles = {
   il76: [
-    { id: 'northern', cargo: 27100, mission: 'Оборудование для северной станции', focus: 'Навигационный журнал штурмана, снег на техпосадке и сверка остатка топлива.',
+    { id: 'northern', positioning: true, cargo: 27100, mission: 'Оборудование для северной станции', focus: 'Навигационный журнал штурмана, снег на техпосадке и сверка остатка топлива.',
       legs: [
         calendarCorridor('polar', 'taiga', 'tundra', 125, [['Д-С11', 'Полюс', 65.5, 41.0], ['Д-С12', 'Ледовый', 64.8, 48.6], ['Д-С13', 'Рубеж', 63.2, 56.0]]),
         calendarCorridor('taiga', 'yenisei', 'cedar', 136, [['Д-С21', 'Кромка', 61.6, 70.0], ['Д-С22', 'Сосна', 60.8, 79.0], ['Д-С23', 'Омут', 60.3, 86.0]]),
@@ -60,7 +60,7 @@ const calendarProfiles = {
       legs: [calendarCorridor('volga', 'ridge', 'glacier', 124, [['Д-Г11', 'Заволжье', 51.6, 56.8], ['Д-Г12', 'Меридиан', 48.9, 63.5], ['Д-Г13', 'Гряда', 45.5, 70.4]])] },
   ],
   an124: [
-    { id: 'caspian', cargo: 78500, mission: 'Крупногабаритный энергетический модуль', focus: 'План связи бортрадиста, техпосадка и координация рампы с технической командой.',
+    { id: 'caspian', positioning: true, cargo: 78500, mission: 'Крупногабаритный энергетический модуль', focus: 'План связи бортрадиста, техпосадка и координация рампы с технической командой.',
       legs: [
         calendarCorridor('volga', 'caspian', 'plateau', 82, [['Д-К11', 'Перелесок', 50.4, 49.6], ['Д-К12', 'Берег', 47.3, 50.5]]),
         calendarCorridor('caspian', 'oasis', 'valley', 88, [['Д-К21', 'Коса', 43.4, 55.1], ['Д-К22', 'Пески', 41.9, 60.2]]),
@@ -80,7 +80,7 @@ const calendarProfiles = {
   b747: [
     { id: '747-rehearsal', cargo: 22400, mission: 'Магистральный грузовой чартер', focus: 'Уточнение документа в архиве и снятие учебного ULD на втором плече.',
       legs: calendarRehearsalLegs },
-    { id: 'pacific', cargo: 68200, mission: 'Магистральная перевозка контейнеров ULD', focus: 'Ночное плечо, прибытие по местному времени и передача борта на зарубежной станции.',
+    { id: 'pacific', positioning: true, cargo: 68200, mission: 'Магистральная перевозка контейнеров ULD', focus: 'Ночное плечо, прибытие по местному времени и передача борта на зарубежной станции.',
       legs: [calendarCorridor('pacific', 'gulf', 'delta', 238, [['Д-В11', 'Прибой', 37.7, 127.0], ['Д-В12', 'Пролив', 31.7, 121.8], ['Д-В13', 'Южная дуга', 24.9, 114.2]])] },
   ],
 };
@@ -128,7 +128,7 @@ function buildCalendarFlight(series, group, number, date, status, index, feature
   const countryCount = new Set(legs.flatMap(leg => [leg.origin.country, leg.destination.country])).size;
   const report = calendarOffset(firstOffblock, rehearsal ? -100 : type === 'an124' ? -120 : -85);
   const end = calendarOffset(legs.at(-1).onblock, rehearsal ? 65 : 45);
-  const crew = Object.fromEntries(fleet[type].flight.map(({ id }) => [id, assignment.crew[id]]));
+  const crew = { ...assignment.crew };
   if (!featured && index % 2 === 0) {
     const [captain, firstOfficer] = calendarRelief[group];
     Object.assign(crew, { captain, firstOfficer });

@@ -165,7 +165,7 @@ function overview(model) {
     '<button class="action" data-tab="weather">METAR / TAF</button><button class="action" data-tab="documents">Документы рейса</button></div>' +
     '<div class="duty-preview"><span>Рабочее время · <strong>' + dutyWindow(duty.report, duty.finish) + ' UTC</strong></span>' +
     '<button type="button" class="action" data-phase="schedule">Открыть график экипажа</button></div>' +
-    scheduledInternationalOverview(view.leg) +
+    crewLogisticsPreview(pack.type) + scheduledInternationalOverview(view.leg) +
     (teamSession ? dutyReadinessSection(pack.type, view.leg) + fuelOrderPreview(view.leg, model) + routeProposalSection(model, view.leg) : '') +
     '<dl class="facts"><div><dt>Борт по полётному заданию</dt><dd>' + pack.aircraft + '<br>' + crew.type +
     '</dd></div><div><dt>Лётный экипаж</dt><dd>' + crew.flight.length + '</dd></div><div><dt>Задача станции</dt><dd>' +
@@ -551,7 +551,7 @@ document.addEventListener('click', event => {
     document.querySelector('[data-action="' + (action === 'offline' ? 'online' : 'offline') + '"]') ||
     byId('choose-role');
   target?.focus({ preventScroll: true });
-  if (clicked.closest('.role-briefing, .duty-preview, .duty-actions') || phase === 'schedule') byId('content').scrollIntoView({ block:'start' });
+  if (clicked.closest('.role-briefing, .duty-preview, .duty-actions') || ['schedule', 'logistics'].includes(phase)) byId('content').scrollIntoView({ block:'start' });
 });
 
 window.addEventListener('resize', renderMaps);
