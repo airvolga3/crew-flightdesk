@@ -213,6 +213,7 @@ dialog form { margin-top: 18px; }
 /* CREW_WINTER_THEME */
 /* CREW_PLANNER */
 /* CREW_CALENDAR */
+/* CREW_FULLSCREEN_MAP */
 </style>
 </head>
 <body>
@@ -236,11 +237,11 @@ dialog form { margin-top: 18px; }
       <p class="route-active" id="route-active"></p>
       <div class="route-status" id="route-status"></div>
     </div>
-    <button class="hero-map" id="hero-map-link" type="button" data-tab="route"
-      aria-label="Открыть подробную карту маршрута" aria-describedby="hero-alternates">
+    <button class="hero-map" id="hero-map-link" type="button" data-expand-map="issued" data-map-scope="all"
+      aria-label="Открыть карту рейса на весь экран" aria-describedby="hero-alternates">
       <span class="hero-map-canvas"><canvas id="hero-map" aria-hidden="true"></canvas></span>
       <span class="hero-map-footer">
-        <span class="hero-map-caption"><span>Маршрут рейса</span><span class="hero-map-arrow" aria-hidden="true">↗</span></span>
+        <span class="hero-map-caption"><span>Карта на весь экран</span><span class="hero-map-arrow" aria-hidden="true">↗</span></span>
         <span class="hero-map-alternates" id="hero-alternates"></span>
       </span>
     </button>
@@ -293,6 +294,31 @@ dialog form { margin-top: 18px; }
   </section>
 </main>
 <main class="shell calendar-page" id="calendar-detail" aria-labelledby="calendar-flight-title" hidden></main>
+<dialog id="full-map-dialog" aria-labelledby="full-map-title">
+  <div class="full-map-shell">
+    <header class="full-map-heading">
+      <div><h2 id="full-map-title">Карта маршрута</h2><p id="full-map-route"></p></div>
+      <form method="dialog"><button type="submit" class="action">Закрыть карту</button></form>
+    </header>
+    <div class="full-map-layout">
+      <div class="full-map-frame">
+        <canvas id="full-map-canvas" class="interactive-map" tabindex="0" aria-label="Карта маршрута. Стрелки перемещают, плюс и минус меняют масштаб. Точки можно выбрать списком."></canvas>
+        <div class="full-map-north" aria-label="Север вверху"><span aria-hidden="true">↑</span><span aria-hidden="true">С</span></div>
+        <div id="full-map-zoom"></div>
+      </div>
+      <aside class="full-map-info" aria-label="Данные маршрута">
+        <label id="full-map-leg-control">Плечо<select id="full-map-leg"></select></label>
+        <label>Точка на карте<select id="full-map-point"></select></label>
+        <div class="full-map-point-info" id="full-map-point-info" role="status" aria-live="polite"></div>
+        <p id="full-map-distance" class="hint"></p>
+      </aside>
+    </div>
+    <footer class="full-map-footer">
+      <div id="full-map-legend" class="full-map-legend" aria-label="Условные обозначения"></div>
+      <span class="hint">Natural Earth · маршрут учебный</span>
+    </footer>
+  </div>
+</dialog>
 <dialog id="document-dialog" class="doc-dialog" aria-labelledby="document-title">
   <div id="document-detail"></div>
   <form method="dialog" class="dialog-actions"><button class="action">Закрыть документ</button><a class="action download" id="download-document" download>Скачать документ</a><button type="button" class="action primary" data-ofp-confirm id="confirm-current-ofp" hidden>Подтвердить этот OFP</button></form>

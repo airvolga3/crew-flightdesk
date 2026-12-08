@@ -110,6 +110,10 @@ function mapZoomButtons(canvas) {
     '<button type="button" class="action" data-chart="' + canvas + '" data-zoom="reset">Вписать</button></div>';
 }
 
+function expandMapButton(source) {
+  return '<button type="button" class="action" data-expand-map="' + source + '">На весь экран ↗</button>';
+}
+
 document.addEventListener('click', event => {
   const button = event.target.closest('button[data-chart]');
   if (button) routeMapControls.get(document.getElementById(button.dataset.chart))?.[button.dataset.zoom]();

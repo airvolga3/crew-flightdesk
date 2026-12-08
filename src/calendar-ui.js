@@ -165,7 +165,8 @@ function renderCalendarLeg() {
     '<div class="calendar-map-actions"><span>Маршрут по точкам и запасной</span><button class="action" type="button" data-calendar-zoom="-1" aria-label="Уменьшить карту">−</button>' +
     '<button class="action" type="button" data-calendar-zoom="1" aria-label="Увеличить карту">+</button>' +
     '<button class="action" type="button" data-calendar-zoom="0">Весь маршрут</button></div>' +
-    '<canvas id="calendar-map" class="calendar-map" aria-hidden="true"></canvas>' +
+    '<button type="button" class="calendar-map-preview" data-expand-map="calendar" aria-label="Открыть карту на весь экран">' +
+    '<canvas id="calendar-map" class="calendar-map" aria-hidden="true"></canvas><span class="calendar-map-expand">На весь экран ↗</span></button>' +
     '<p id="calendar-map-selection" class="hint" role="status"></p>' +
     table(['Точка', 'Участок, NM', 'ИПУ', 'ETA UTC'], calendarRouteRows(flight, leg), 'Навигационный журнал') +
     '<details class="calendar-weather"><summary>Учебная погода METAR / TAF</summary><div class="weather-list">' + calendarWeather(flight, leg) + '</div></details>';
@@ -183,14 +184,7 @@ function drawCalendarMap() {
   const markers = [...leg.points, leg.alternate];
   const selected = markers.find(point => point.key === calendarMapPoint);
   const theme = document.documentElement.dataset.viewTheme ?? 'night';
-  const colors = mapPalettes[theme] ?? mapPalettes.night;
-  const drawOptions = {
-    markers, camera: { zoom: calendarMapZoom },
-    lines: [
-      { points: leg.points, color: colors.primary, width: 3 },
-      { points: [leg.destination, leg.alternate], color: colors.alternate, width: 2, dash: [6, 4] },
-    ],
-  };
+  const drawOptions = { ...routeChartData(selectedCalendarFlight.legs, 'leg', calendarLegIndex, theme), camera: { zoom: calendarMapZoom } };
   calendarMapState = routeMapCanvas(canvas, 0, 'leg', calendarMapPoint, Math.max(canvas.clientWidth, 240), canvas.clientHeight || 240,
     window.devicePixelRatio || 1, mapPalettes[theme] ? theme : 'night', false, drawOptions);
   document.getElementById('calendar-map-selection').textContent = selected ?

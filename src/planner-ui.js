@@ -91,7 +91,7 @@ function plannerSection(model) {
     '<div class="map-view planner-chart"><div class="planner-chart-top">' +
     '<div><h3>' + active.name + '</h3><span class="hint">' +
     (plannerView.adding ? 'Нажмите свободное место карты, чтобы добавить точку' : 'Перемещайте и масштабируйте карту · нажмите точку') +
-    '</span></div>' + mapZoomButtons('planner-map') + '</div>' +
+    '</span></div>' + expandMapButton('planner') + mapZoomButtons('planner-map') + '</div>' +
     '<canvas id="planner-map" class="interactive-map' + (plannerView.adding ? ' map-adding' : '') +
     '" tabindex="0" aria-label="Карта вариантов. Стрелки перемещают, плюс и минус меняют масштаб. Точки также доступны списком."></canvas>' +
     '<div class="map-legend"><span><i class="legend-line alt"></i>На запасной</span>' +
@@ -118,29 +118,32 @@ function plannerSection(model) {
     '<p class="hint planner-note">Расход указан только до пункта назначения. Ветер, резервы, реальные ограничения, погода и пригодность запасного в сравнении не проверяются. Географическая основа Natural Earth.</p>';
 }
 
+function plannerMapLayers(theme) {
+  const { draft, variants, active } = plannerData();
+  const colors = plannerRouteColors[theme];
+  const alternateKey = active.id === 'draft' ? draft.alternate : routes[view.leg].alternate;
+  const alternate = { key: alternateKey, ...points[alternateKey] };
+  const bounds = [...variants.flatMap(item => item.route), { ...points.altB }, { ...points.altC }]
+    .filter(point => point.kind !== 'alternate' || point.id === points[routes[view.leg].alternate].id || point.id === alternate.id);
+  const shown = variants.filter(item => item.id !== active.id && item.id !== 'draft');
+  const lines = [...shown, active].map(item => ({ points: item.route, color: colors[item.id],
+    width: item.id === active.id ? 3.2 : 1.7, dash: item.id === active.id || item.id === 'issued' ? [] : [5, 4], label: item.name }));
+  lines.push({ points: [active.route.at(-1), alternate], color: mapPalettes[theme].alternate, width: 2, dash: [6, 4] });
+  return { bounds, lines, markers: [...active.route, alternate], zone: draft.closed ? plannerAreas[view.leg] : null,
+    route: active.route, alternate };
+}
+
 function renderPlannerMap() {
   const canvas = byId('planner-map');
   if (!canvas) return;
   const camera = mapCamera('planner-' + view.type + '-' + view.leg);
   const draw = () => {
-    const { draft, variants, active } = plannerData();
     const theme = document.documentElement.dataset.viewTheme;
-    const colors = plannerRouteColors[theme];
-    const alternateKey = active.id === 'draft' ? draft.alternate : routes[view.leg].alternate;
-    const alternate = { key: alternateKey, ...points[alternateKey] };
-    const bounds = [...variants.flatMap(item => item.route), { ...points.altB }, { ...points.altC }]
-      .filter(point => point.kind !== 'alternate' || point.id === points[routes[view.leg].alternate].id ||
-        point.id === alternate.id);
-    // Keep the frame stable while selecting variants. The active alternate is included on fit.
-    const shown = variants.filter(item => item.id !== active.id && item.id !== 'draft');
-    const lines = [...shown, active].map(item => ({ points: item.route, color: colors[item.id],
-      width: item.id === active.id ? 3.2 : 1.7, dash: item.id === active.id || item.id === 'issued' ? [] : [5, 4] }));
-    lines.push({ points: [active.route.at(-1), alternate], color: mapPalettes[theme].alternate, width: 2, dash: [6, 4] });
     const width = Math.max(220, Math.round(canvas.clientWidth));
     const height = width < 500 ? 250 : 345;
     canvas.style.height = height + 'px';
     return routeMapCanvas(canvas, view.leg, 'leg', plannerView.point, width, height, window.devicePixelRatio || 1, theme, false, {
-      camera, bounds, lines, markers: [...active.route, alternate], zone: draft.closed ? plannerAreas[view.leg] : null,
+      ...plannerMapLayers(theme), camera,
     });
   };
   bindRouteMap(canvas, camera, draw, (x, y, scene) => {

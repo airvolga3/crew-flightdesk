@@ -201,8 +201,8 @@ function mapSection() {
     '<button type="button" class="action" data-scope="leg" aria-pressed="' + (view.mapScope === 'leg') + '">Это плечо</button>' +
     '<button type="button" class="action" data-scope="all" aria-pressed="' + (view.mapScope === 'all') + '">Весь рейс</button>' +
     '<button type="button" class="action primary" data-tab="planner">Сравнить маршруты</button></div>' +
-    '<div class="planner-chart-top"><span class="hint">Перемещайте и масштабируйте карту · нажмите точку</span>' +
-    mapZoomButtons('flight-map') + '</div>' +
+    '<div class="planner-chart-top"><span class="hint">Нажмите карту, чтобы раскрыть её</span>' +
+    expandMapButton('issued') + mapZoomButtons('flight-map') + '</div>' +
     '<canvas id="flight-map" class="interactive-map" tabindex="0" aria-label="Карта маршрута. Стрелки перемещают, плюс и минус меняют масштаб. Точки также доступны списком."></canvas>' +
     '<p class="hint map-selected" role="status">' + (view.point ? routePointText(view.point) : '') + '</p>' +
     '<div class="map-legend"><span><i class="legend-line"></i>Выбранное плечо</span>' +
@@ -227,13 +227,15 @@ function renderMap() {
   };
   bindRouteMap(canvas, camera, draw, (x, y, scene) => {
     const marker = chartPicked(scene, x, y);
-    if (!marker) return;
-    view.point = marker.key;
-    document.querySelectorAll('button[data-point]').forEach(button => {
-      button.setAttribute('aria-pressed', String(button.dataset.point === marker.key));
-    });
-    document.querySelector('.map-selected').innerHTML = routePointText(marker.key);
-    draw();
+    if (marker) {
+      view.point = marker.key;
+      document.querySelectorAll('button[data-point]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.point === marker.key));
+      });
+      document.querySelector('.map-selected').innerHTML = routePointText(marker.key);
+      draw();
+    }
+    openRouteMap('issued', canvas);
   });
   draw();
 }
@@ -538,7 +540,7 @@ document.addEventListener('click', event => {
     document.querySelector('[data-action="' + (action === 'offline' ? 'online' : 'offline') + '"]') ||
     byId('choose-role');
   target?.focus({ preventScroll: true });
-  if (clicked.id === 'hero-map-link' || clicked.closest('.role-briefing, .duty-preview, .duty-actions') || phase === 'schedule') byId('content').scrollIntoView({ block:'start' });
+  if (clicked.closest('.role-briefing, .duty-preview, .duty-actions') || phase === 'schedule') byId('content').scrollIntoView({ block:'start' });
 });
 
 window.addEventListener('resize', renderMaps);
